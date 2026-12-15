@@ -1,0 +1,7 @@
+__pycache__/
+*.pyc
+.venv/
+.DS_Store
+
+# 交接檔有個人資料，不公開
+CLAUDE.md

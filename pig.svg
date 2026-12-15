@@ -1,0 +1,30 @@
+<svg class="pig m-ok" id="pig" viewBox="0 0 240 230" role="img" aria-label="存錢筒小豬，表情隨超支機率改變">
+      <defs><radialGradient id="pg" cx=".4" cy=".35" r=".75"><stop offset="0" stop-color="#ffd0de"/><stop offset="1" stop-color="#ff8fb2"/></radialGradient></defs>
+      <g class="s-happy s-ok drop"><circle cx="120" cy="22" r="15" fill="#ffc23d" stroke="#e0a21c" stroke-width="3"/><text x="120" y="28" text-anchor="middle" font-family="Fredoka" font-weight="700" font-size="17" fill="#a87300">$</text></g>
+      <g class="body">
+        <path d="M206 118c18-6 22 10 12 14s-10-10-2-10" fill="none" stroke="#e0507e" stroke-width="4" stroke-linecap="round"/>
+        <rect x="58" y="178" width="26" height="34" rx="11" fill="#ff8fb2" stroke="#e0507e" stroke-width="3"/><rect x="156" y="178" width="26" height="34" rx="11" fill="#ff8fb2" stroke="#e0507e" stroke-width="3"/>
+        <path d="M58 72 50 30l40 26z" fill="#ff8fb2" stroke="#e0507e" stroke-width="3" stroke-linejoin="round"/><path d="M62 64l-5-22 20 14z" fill="#ffc2d4"/>
+        <path d="M182 72 190 30l-40 26z" fill="#ff8fb2" stroke="#e0507e" stroke-width="3" stroke-linejoin="round"/><path d="M178 64l5-22-20 14z" fill="#ffc2d4"/>
+        <ellipse cx="120" cy="128" rx="92" ry="72" fill="url(#pg)" stroke="#e0507e" stroke-width="3"/>
+        <ellipse cx="92" cy="92" rx="30" ry="14" fill="#fff" opacity=".35" transform="rotate(-20 92 92)"/>
+        <rect x="102" y="60" width="36" height="8" rx="4" fill="#c23a66"/>
+        <ellipse cx="74" cy="146" rx="13" ry="8" fill="#ff6f9a" opacity=".5"/><ellipse cx="166" cy="146" rx="13" ry="8" fill="#ff6f9a" opacity=".5"/>
+        <ellipse cx="120" cy="142" rx="28" ry="19" fill="#ff9dbc" stroke="#e0507e" stroke-width="3"/>
+        <ellipse cx="110" cy="142" rx="4.5" ry="6.5" fill="#c23a66"/><ellipse cx="130" cy="142" rx="4.5" ry="6.5" fill="#c23a66"/>
+        <g class="s-happy" fill="none" stroke="#1d2340" stroke-width="4.5" stroke-linecap="round"><path d="M80 116q11-13 22 0"/><path d="M138 116q11-13 22 0"/></g>
+        <g class="s-ok s-worry"><circle cx="91" cy="112" r="8" fill="#1d2340"/><circle cx="149" cy="112" r="8" fill="#1d2340"/><circle cx="94" cy="109" r="2.6" fill="#fff"/><circle cx="152" cy="109" r="2.6" fill="#fff"/></g>
+        <g class="s-worry s-broke" fill="none" stroke="#1d2340" stroke-width="4" stroke-linecap="round"><path d="M78 100l22-8"/><path d="M162 100l-22-8"/></g>
+        <g class="s-broke" fill="none" stroke="#1d2340" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round"><path d="M82 106l16 8-16 8"/><path d="M158 106l-16 8 16 8"/></g>
+        <g class="s-broke" stroke="#7cc8ff" stroke-width="7" stroke-linecap="round" opacity=".9"><path d="M88 126q-4 26 2 52"/><path d="M152 126q4 26-2 52"/></g>
+        <path class="s-happy" d="M98 166q22 26 44 0z" fill="#c23a66"/><path class="s-happy" d="M110 174q10 8 20 0" fill="#ff7aa2"/>
+        <path class="s-ok" d="M106 170q14 11 28 0" fill="none" stroke="#1d2340" stroke-width="4" stroke-linecap="round"/>
+        <path class="s-worry" d="M102 174q9-8 18 0t18 0" fill="none" stroke="#1d2340" stroke-width="4" stroke-linecap="round"/>
+        <path class="s-broke" d="M100 184q20-24 40 0z" fill="#c23a66"/>
+        <g class="s-broke" fill="none" stroke="#8c2448" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"><path d="M160 70l-12 16 12 10-14 14 8 10"/><path d="M48 128l16 4-4 14 14 2-6 12"/><path d="M128 196l-6-12 10-6"/></g>
+        <path class="s-broke shard" d="M200 132l12 10-10 14-8-12z" fill="#ff8fb2" stroke="#8c2448" stroke-width="2.5"/>
+      </g>
+      <g class="s-worry s-broke"><path d="M196 80q-9 13 0 18q9-5 0-18z" fill="#7cc8ff"/></g>
+      <g class="s-happy" fill="#ffc23d"><path d="M28 60l4 10 10 4-10 4-4 10-4-10-10-4 10-4z"/><path d="M214 40l3 7 7 3-7 3-3 7-3-7-7-3 7-3z"/></g>
+      <g class="s-broke"><circle class="fall" cx="112" cy="206" r="8" fill="#ffc23d" stroke="#e0a21c" stroke-width="2"/><circle class="fall fall2" cx="132" cy="204" r="7" fill="#ffc23d" stroke="#e0a21c" stroke-width="2"/><circle class="fall fall3" cx="122" cy="208" r="6" fill="#ffc23d" stroke="#e0a21c" stroke-width="2"/></g>
+    </svg>

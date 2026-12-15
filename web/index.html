@@ -1,0 +1,546 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>月底會不會破產？</title>
+<meta name="claude:search" content="A personal-finance risk simulator for university students, with the model built in Python (numpy, pandas) and mirrored in JavaScript for live interaction. It fits a frequency–severity model of daily and large expenses from a spending log and runs 10,000 Monte Carlo simulations to estimate the chance of going over the monthly budget, with a cumulative-spending fan chart, scenario presets, sliders, a spending calendar heatmap and a backtest. Playful pink piggy-bank mascot whose face changes with the risk.">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&family=Noto+Sans+TC:wght@400;500;700;900&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#15172b);--band:light-dark(#ffe1ea,#2b2142);--ink:light-dark(#1d2340,#f3f1ff);--mute:light-dark(#646a85,#a7a9c4);--line:light-dark(#e6e4ef,#2f3150);--soft:light-dark(#f6f4fb,#1d2038);--pink:#ff7aa2;--pinkd:light-dark(#e0507e,#ff9dbc);--coin:#ffc23d;--mint:#22b884;--red:#ff4d5e}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 "Noto Sans TC",system-ui,sans-serif;overflow-x:clip}
+h1,h2{font-weight:900;letter-spacing:.01em}h2{font-size:clamp(24px,3.4vw,34px);line-height:1.15;margin:0 0 6px}
+.num{font-family:Fredoka,"Noto Sans TC",sans-serif;font-variant-numeric:tabular-nums}
+.wrap{max-width:1240px;margin:0 auto;padding:0 20px}
+section{padding:52px 0;border-top:1px solid var(--line)}
+.lead{color:var(--mute);max-width:68ch;margin:0 0 24px}
+button{font:700 15px "Noto Sans TC",sans-serif;cursor:pointer}button:focus-visible,input:focus-visible,summary:focus-visible{outline:3px solid var(--pinkd);outline-offset:2px}
+pre,.scroll{overflow-x:auto}code{overflow-wrap:anywhere}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+.load{position:sticky;top:0;z-index:5;background:var(--ink);color:var(--bg);font-size:14px;padding:8px 20px;text-align:center}
+.load[hidden]{display:none}
+header{background:var(--band)}
+.hd{display:grid;grid-template-columns:minmax(0,1fr) 300px;gap:24px;align-items:center;padding:32px 20px 28px}
+.kick{font-size:14px;color:var(--mute);margin:0 0 8px}
+header h1{font-size:clamp(32px,5.4vw,54px);line-height:1.08;margin:0 0 12px}
+header h1 b{color:var(--red)}header h1 b.ok{color:var(--mint)}
+.figs{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin-top:22px}
+.figs div{background:var(--bg);border-radius:16px;padding:12px 14px}
+.figs .num{display:block;font-size:clamp(24px,3.4vw,36px);font-weight:700;line-height:1.1}
+.figs small{color:var(--mute);font-size:13px}
+.pigbox{display:grid;justify-items:center;gap:6px}
+.bubble{background:var(--bg);border-radius:18px;padding:8px 16px;font-weight:900;font-size:17px;position:relative;text-align:center}
+.bubble::after{content:"";position:absolute;left:50%;bottom:-8px;border:9px solid transparent;border-bottom:0;border-top-color:var(--bg);transform:translateX(-50%)}
+.pig{width:100%;max-width:280px;overflow:visible}
+.pig [class*="s-"]{display:none}
+.m-happy .s-happy,.m-ok .s-ok,.m-worry .s-worry,.m-broke .s-broke{display:inline}
+.m-broke .body{filter:saturate(.45) brightness(.95)}
+.m-happy .body{animation:bounce 1.2s ease-in-out infinite;transform-origin:120px 200px}
+.m-broke .body{animation:shake .5s ease-in-out infinite;transform-origin:120px 200px}
+.pig .drop{animation:drop 2.4s ease-in infinite}
+.pig .fall{animation:fall 1.6s ease-in infinite}.pig .fall2{animation-delay:.6s}.pig .fall3{animation-delay:1.1s}
+.pig .shard{animation:shard 2.6s ease-in infinite}
+@keyframes drop{0%{transform:translateY(-14px);opacity:0}25%{opacity:1}60%,100%{transform:translateY(20px);opacity:0}}
+@keyframes fall{0%{transform:translateY(0);opacity:1}100%{transform:translateY(34px);opacity:0}}
+@keyframes bounce{0%,100%{transform:translateY(0)}50%{transform:translateY(-6px)}}
+@keyframes shake{0%,100%{transform:rotate(0)}25%{transform:rotate(-2.5deg)}75%{transform:rotate(2.5deg)}}
+@keyframes shard{0%,30%{transform:translate(0,0) rotate(0)}100%{transform:translate(14px,50px) rotate(40deg);opacity:0}}
+@media(max-width:760px){.hd{grid-template-columns:minmax(0,1fr)}.pigbox{grid-row:1}.pig{max-width:190px}.figs{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.fanbox{padding:22px 20px 8px}
+.fanbox h3{margin:0 0 2px;font-size:18px}
+#fan{width:100%;height:320px;display:block}
+.fanbox p{color:var(--mute);font-size:14px;margin:4px 0 0}
+</style>
+<div class="load" id="load">資料載入中…</div>
+<header>
+  <div class="wrap hd">
+    <div>
+      <p class="kick">大學生超支風險模擬器 · 以一位台大學生的真實記帳資料為例 · 模型以 Python（numpy、pandas）建立</p>
+      <h1 id="headline">月底會不會破產？</h1>
+      <p class="lead" style="margin:0" id="sub">把記帳變成精算問題：用「頻率 × 金額」模型，模擬一萬種本月剩下日子的可能，算出超過預算的機率。</p>
+      <div class="figs">
+        <div><span class="num" id="fSpent">—</span><small id="fSpentL">本月已花</small></div>
+        <div><span class="num" id="fLeft">—</span><small>本月剩餘天數</small></div>
+        <div><span class="num" id="fMed">—</span><small>預測月底總支出</small></div>
+        <div><span class="num" id="fAllow">—</span><small>之後每天最多能花</small></div>
+      </div>
+    </div>
+    <div class="pigbox">
+    <div class="bubble" id="bubble">算算看…</div>
+    <svg class="pig m-ok" id="pig" viewBox="0 0 240 230" role="img" aria-label="存錢筒小豬，表情隨超支機率改變">
+      <defs><radialGradient id="pg" cx=".4" cy=".35" r=".75"><stop offset="0" stop-color="#ffd0de"/><stop offset="1" stop-color="#ff8fb2"/></radialGradient></defs>
+      <g class="s-happy s-ok drop"><circle cx="120" cy="22" r="15" fill="#ffc23d" stroke="#e0a21c" stroke-width="3"/><text x="120" y="28" text-anchor="middle" font-family="Fredoka" font-weight="700" font-size="17" fill="#a87300">$</text></g>
+      <g class="body">
+        <path d="M206 118c18-6 22 10 12 14s-10-10-2-10" fill="none" stroke="#e0507e" stroke-width="4" stroke-linecap="round"/>
+        <rect x="58" y="178" width="26" height="34" rx="11" fill="#ff8fb2" stroke="#e0507e" stroke-width="3"/><rect x="156" y="178" width="26" height="34" rx="11" fill="#ff8fb2" stroke="#e0507e" stroke-width="3"/>
+        <path d="M58 72 50 30l40 26z" fill="#ff8fb2" stroke="#e0507e" stroke-width="3" stroke-linejoin="round"/><path d="M62 64l-5-22 20 14z" fill="#ffc2d4"/>
+        <path d="M182 72 190 30l-40 26z" fill="#ff8fb2" stroke="#e0507e" stroke-width="3" stroke-linejoin="round"/><path d="M178 64l5-22-20 14z" fill="#ffc2d4"/>
+        <ellipse cx="120" cy="128" rx="92" ry="72" fill="url(#pg)" stroke="#e0507e" stroke-width="3"/>
+        <ellipse cx="92" cy="92" rx="30" ry="14" fill="#fff" opacity=".35" transform="rotate(-20 92 92)"/>
+        <rect x="102" y="60" width="36" height="8" rx="4" fill="#c23a66"/>
+        <ellipse cx="74" cy="146" rx="13" ry="8" fill="#ff6f9a" opacity=".5"/><ellipse cx="166" cy="146" rx="13" ry="8" fill="#ff6f9a" opacity=".5"/>
+        <ellipse cx="120" cy="142" rx="28" ry="19" fill="#ff9dbc" stroke="#e0507e" stroke-width="3"/>
+        <ellipse cx="110" cy="142" rx="4.5" ry="6.5" fill="#c23a66"/><ellipse cx="130" cy="142" rx="4.5" ry="6.5" fill="#c23a66"/>
+        <g class="s-happy" fill="none" stroke="#1d2340" stroke-width="4.5" stroke-linecap="round"><path d="M80 116q11-13 22 0"/><path d="M138 116q11-13 22 0"/></g>
+        <g class="s-ok s-worry"><circle cx="91" cy="112" r="8" fill="#1d2340"/><circle cx="149" cy="112" r="8" fill="#1d2340"/><circle cx="94" cy="109" r="2.6" fill="#fff"/><circle cx="152" cy="109" r="2.6" fill="#fff"/></g>
+        <g class="s-worry s-broke" fill="none" stroke="#1d2340" stroke-width="4" stroke-linecap="round"><path d="M78 100l22-8"/><path d="M162 100l-22-8"/></g>
+        <g class="s-broke" fill="none" stroke="#1d2340" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round"><path d="M82 106l16 8-16 8"/><path d="M158 106l-16 8 16 8"/></g>
+        <g class="s-broke" stroke="#7cc8ff" stroke-width="7" stroke-linecap="round" opacity=".9"><path d="M88 126q-4 26 2 52"/><path d="M152 126q4 26-2 52"/></g>
+        <path class="s-happy" d="M98 166q22 26 44 0z" fill="#c23a66"/><path class="s-happy" d="M110 174q10 8 20 0" fill="#ff7aa2"/>
+        <path class="s-ok" d="M106 170q14 11 28 0" fill="none" stroke="#1d2340" stroke-width="4" stroke-linecap="round"/>
+        <path class="s-worry" d="M102 174q9-8 18 0t18 0" fill="none" stroke="#1d2340" stroke-width="4" stroke-linecap="round"/>
+        <path class="s-broke" d="M100 184q20-24 40 0z" fill="#c23a66"/>
+        <g class="s-broke" fill="none" stroke="#8c2448" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"><path d="M160 70l-12 16 12 10-14 14 8 10"/><path d="M48 128l16 4-4 14 14 2-6 12"/><path d="M128 196l-6-12 10-6"/></g>
+        <path class="s-broke shard" d="M200 132l12 10-10 14-8-12z" fill="#ff8fb2" stroke="#8c2448" stroke-width="2.5"/>
+      </g>
+      <g class="s-worry s-broke"><path d="M196 80q-9 13 0 18q9-5 0-18z" fill="#7cc8ff"/></g>
+      <g class="s-happy" fill="#ffc23d"><path d="M28 60l4 10 10 4-10 4-4 10-4-10-10-4 10-4z"/><path d="M214 40l3 7 7 3-7 3-3 7-3-7-7-3 7-3z"/></g>
+      <g class="s-broke"><circle class="fall" cx="112" cy="206" r="8" fill="#ffc23d" stroke="#e0a21c" stroke-width="2"/><circle class="fall fall2" cx="132" cy="204" r="7" fill="#ffc23d" stroke="#e0a21c" stroke-width="2"/><circle class="fall fall3" cx="122" cy="208" r="6" fill="#ffc23d" stroke="#e0a21c" stroke-width="2"/></g>
+    </svg>
+    </div>
+  </div>
+  <div class="wrap fanbox">
+    <h3 id="fanH">本月累積支出走勢</h3>
+    <svg id="fan" role="img" aria-label="本月累積支出走勢與模擬範圍"></svg>
+    <p id="fanNote">實線是已經花掉的錢；粉紅色區域是模擬出來 90% 會落在的範圍，虛線是中位數；紅色虛線是預算。</p>
+  </div>
+</header>
+
+<style>
+.sim{display:grid;grid-template-columns:320px minmax(0,1fr);gap:36px}
+@media(max-width:840px){.sim{grid-template-columns:minmax(0,1fr)}}
+.chips{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:6px}
+.chips button{height:44px;padding:0 16px;border-radius:22px;border:2px solid var(--line);background:var(--bg);color:var(--ink)}
+.chips button[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.ctl label{display:block;font-size:15px;font-weight:700;margin:16px 0 0}
+.pair{display:grid;grid-template-columns:minmax(0,1fr) 96px;gap:10px;align-items:center}
+.ctl input[type=range]{width:100%;height:40px;accent-color:var(--pink)}
+.ctl input[type=number]{height:44px;font:600 16px Fredoka,"Noto Sans TC",sans-serif;padding:0 10px;border:2px solid var(--line);border-radius:12px;background:var(--bg);color:var(--ink);width:100%}
+.ctl p{font-size:13px;color:var(--mute);margin:-4px 0 0}
+.big{display:flex;align-items:baseline;gap:14px;flex-wrap:wrap}
+.prob{font-size:clamp(56px,9vw,100px);font-weight:700;line-height:1;color:var(--red)}
+.prob.ok{color:var(--mint)}
+#hist{width:100%;height:260px;display:block;margin-top:8px}
+.out p{margin:4px 0 0;color:var(--mute);font-size:14px}
+.cmp{background:var(--soft);border-radius:14px;padding:12px 14px;margin-top:12px;font-size:15px}
+</style>
+<section id="simulate"><div class="wrap">
+  <h2>拉拉看：怎麼做才不會超支？</h2>
+  <p class="lead">先點一個情境，再用滑桿或直接輸入數字微調。每改一次，網頁就重新跑 10,000 次模擬，上面的走勢圖和小豬也會一起變。</p>
+  <div class="sim">
+    <div class="ctl">
+      <div class="chips" id="chips"></div>
+      <label for="budgetN">每月預算（元）</label>
+      <div class="pair"><input type="range" id="budget" min="5000" max="30000" step="500" value="15000" aria-label="每月預算滑桿"><input type="number" id="budgetN" min="1000" max="100000" step="100" value="15000"></div>
+      <label for="capN">正餐單價上限（元，500 以上＝不設限）</label>
+      <div class="pair"><input type="range" id="cap" min="50" max="500" step="10" value="500" aria-label="正餐單價上限滑桿"><input type="number" id="capN" min="30" max="500" step="10" value="500"></div>
+      <p>早、午、晚餐每餐最多花多少（宵夜不算正餐）</p>
+      <label for="skipN">少買點心、飲料、宵夜（%）</label>
+      <div class="pair"><input type="range" id="skip" min="0" max="100" step="10" value="0" aria-label="少買點心比例滑桿"><input type="number" id="skipN" min="0" max="100" step="5" value="0"></div>
+      <label for="freqN">大額支出發生率（%，100＝跟平常一樣）</label>
+      <div class="pair"><input type="range" id="freq" min="0" max="200" step="10" value="100" aria-label="大額支出發生率滑桿"><input type="number" id="freqN" min="0" max="300" step="5" value="100"></div>
+      <p>單筆 $500 以上（車票、一次買齊的生活用品等）比平常多或少</p>
+    </div>
+    <div class="out">
+      <div class="big"><div class="prob num" id="prob">—</div><div id="probL" style="font-weight:700">超過預算的機率</div></div>
+      <div class="cmp" id="cmp">計算中…</div>
+      <svg id="hist" role="img" aria-label="一萬次模擬的月底總支出分布"></svg>
+      <p id="histNote"></p>
+    </div>
+  </div>
+</div></section>
+
+<style>
+.strats{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:12px}
+.st{display:grid;grid-template-columns:28px minmax(0,1fr);gap:10px;align-items:start;background:var(--soft);border:2px solid transparent;border-radius:16px;padding:14px;cursor:pointer;min-height:44px}
+.st:has(input:checked){border-color:var(--pink);background:color-mix(in srgb,var(--pink) 14%,var(--bg))}
+.st input{width:24px;height:24px;margin:2px 0 0;accent-color:var(--pinkd)}
+.st b{display:block;font-size:16px}
+.st span{display:block;color:var(--mute);font-size:14px}
+.best{display:inline-block;background:var(--pink);color:#fff;font-size:12px;border-radius:8px;padding:1px 8px;margin-right:6px;vertical-align:2px}
+.st em{display:inline-block;font-style:normal;font-weight:700;color:var(--pinkd);margin-top:6px;font-family:Fredoka,"Noto Sans TC",sans-serif}
+.sumbar{display:flex;flex-wrap:wrap;gap:12px 28px;align-items:baseline;background:var(--band);border-radius:16px;padding:16px 18px;margin:0 0 18px}
+.sumbar .num{font-size:clamp(26px,4vw,36px);font-weight:700}
+.sumbar small{display:block;color:var(--mute);font-size:13px}
+.tip{margin-top:16px;font-size:15px}.tip b{color:var(--pinkd)}
+</style>
+<section id="strategies"><div class="wrap">
+  <h2>專屬省錢策略：勾勾看，哪些做得到？</h2>
+  <p class="lead">這些策略是依你的消費習慣自動產生的：目標金額用你自己的平均來定，例如晚餐目標是你平均的八成；省不到錢的項目不列出來；有備註的話，還會找出你最常去的店。卡片依「每月能省多少」排序，勾選後，上面的機率、走勢圖和小豬會一起變。</p>
+  <div class="sumbar">
+    <div><span class="num" id="sCount">0 項</span><small>已勾選的策略</small></div>
+    <div><span class="num" id="sSave">$0</span><small>每月約可省下</small></div>
+    <div><span class="num" id="sProb">—</span><small>超支機率（照舊 → 現在）</small></div>
+  </div>
+  <div class="strats" id="strats"></div>
+  <p class="tip" id="tip"></p>
+  <p style="font-size:13px;color:var(--mute);margin:4px 0 0" id="stratNote"></p>
+</div></section>
+
+<style>
+.cal{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:28px}
+.cal h3{margin:0 0 8px;font-size:17px}
+.grid{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:4px}
+.grid b{font-size:12px;color:var(--mute);text-align:center;font-weight:500}
+.grid i{aspect-ratio:1;border-radius:8px;font-style:normal;font-size:11px;display:flex;align-items:flex-start;justify-content:flex-start;padding:3px 5px;color:var(--ink)}
+.grid i.big::after{content:"";width:9px;height:9px;border-radius:50%;background:var(--coin);border:1.5px solid #e0a21c;margin-left:auto}
+.key{display:flex;align-items:center;gap:8px;font-size:13px;color:var(--mute);margin-top:16px;flex-wrap:wrap}
+.key i{width:22px;height:14px;border-radius:4px;display:inline-block}
+</style>
+<section id="calendar"><div class="wrap">
+  <h2 id="calH">消費月曆</h2>
+  <p class="lead">每一格是一天，顏色越深花越多；有金幣的那天有單筆 $500 以上的大額支出。</p>
+  <div class="cal" id="cal"></div>
+  <div class="key"><span>少</span><i style="background:var(--soft)"></i><i style="background:color-mix(in srgb,var(--pink) 35%,var(--soft))"></i><i style="background:color-mix(in srgb,var(--pink) 70%,var(--soft))"></i><i style="background:var(--pink)"></i><span>多</span></div>
+</div></section>
+
+<style>
+.two{display:grid;grid-template-columns:minmax(0,1.4fr) minmax(0,1fr);gap:40px}
+@media(max-width:840px){.two{grid-template-columns:minmax(0,1fr)}}
+h3{font-size:17px;margin:0 0 12px}
+.cat{display:grid;grid-template-columns:112px minmax(0,1fr);gap:12px;align-items:start;padding:10px 0;border-bottom:1px solid var(--line)}
+.cat b{display:flex;align-items:center;gap:8px;font-size:15px}
+.cat svg{width:28px;height:28px;flex:none}
+.rows div{display:grid;grid-template-columns:44px minmax(0,1fr) 70px;gap:8px;align-items:center;font-size:13px;color:var(--mute)}
+.rows i{display:block;height:12px;border-radius:6px;background:var(--pink)}
+.rows .num{text-align:right;color:var(--ink);font-size:14px}
+.meals div{display:grid;grid-template-columns:44px minmax(0,1fr) 112px;gap:8px;align-items:center;font-size:15px;margin-bottom:10px}
+.meals i{display:block;height:22px;border-radius:11px;background:var(--coin)}
+.meals span{text-align:right;color:var(--mute);font-size:14px}
+</style>
+<section id="where"><div class="wrap">
+  <h2 id="whereH">錢都花去哪？</h2>
+  <p class="lead" id="whereL"></p>
+  <div class="two">
+    <div><h3>各分類每月支出</h3><div id="cats"></div></div>
+    <div><h3>每一餐平均花多少</h3><div class="meals" id="meals"></div>
+      <p class="lead" style="font-size:14px;margin-top:10px" id="mealNote"></p></div>
+  </div>
+</div></section>
+
+<style>
+.steps{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px;margin:8px 0 22px}
+.steps div{background:var(--soft);border-radius:16px;padding:16px}
+.steps i{display:grid;place-items:center;width:36px;height:36px;border-radius:50%;background:var(--pink);color:#fff;font-style:normal;font-weight:700;font-size:18px;margin-bottom:8px}
+.steps b{display:block;font-size:16px;margin-bottom:4px}.steps span{color:var(--mute);font-size:14px}
+@media(max-width:900px){.steps{grid-template-columns:repeat(2,minmax(0,1fr))}}@media(max-width:520px){.steps{grid-template-columns:minmax(0,1fr)}}
+.model{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px;margin:8px 0 28px}
+.model div{background:var(--soft);border-radius:16px;padding:14px 16px}
+.model .num{font-size:clamp(28px,4vw,40px);font-weight:700;display:block;line-height:1.1;color:var(--pinkd)}
+.model small{color:var(--mute);font-size:13px}
+@media(max-width:700px){.model{grid-template-columns:minmax(0,1fr)}}
+.eq{font-size:clamp(15px,2vw,18px);background:var(--bg);border-radius:12px;padding:14px 16px;margin:4px 0 10px;font-weight:500}
+table{border-collapse:collapse;width:100%;font-size:15px}
+th,td{text-align:left;padding:10px 12px 10px 0;border-bottom:1px solid var(--line)}
+th{font-size:13px;color:var(--mute);font-weight:500}
+td.num,th.r{text-align:right}
+.tag{display:inline-block;padding:2px 10px;border-radius:10px;font-size:13px;font-weight:700}
+.hit{background:color-mix(in srgb,var(--mint) 20%,transparent);color:var(--mint)}.miss{background:color-mix(in srgb,var(--red) 18%,transparent);color:var(--red)}
+details{margin-top:28px;background:var(--soft);border-radius:16px;padding:6px 16px}
+summary{cursor:pointer;font-weight:700;padding:10px 0;min-height:44px}
+details pre{font-size:13px;line-height:1.5;max-height:520px;overflow:auto;background:var(--bg);border-radius:10px;padding:12px}
+.copy{height:40px;padding:0 14px;border-radius:20px;border:2px solid var(--ink);background:none;color:var(--ink);margin-bottom:8px}
+</style>
+<section id="model"><div class="wrap">
+  <h2>電腦怎麼算出「超支機率」？</h2>
+  <p class="lead">不用懂數學也能看懂：電腦把「這個月剩下的日子」用你過去的花錢習慣重演一萬次，再數一數有幾次超過預算。</p>
+  <div class="steps">
+    <div><i class="num">1</i><b>先算已經花掉的錢</b><span id="stp1">12 月到目前已經花了多少。</span></div>
+    <div><i class="num">2</i><b>剩下的每一天，抽一天來重演</b><span id="stp2">從你過去的日子裡隨機抽一天，照那天的花法再花一次。三餐、捷運、點心都在裡面。</span></div>
+    <div><i class="num">3</i><b>每天再看會不會有大筆開銷</b><span id="stp3">像擲骰子一樣，依過去的頻率決定今天有沒有大額支出。</span></div>
+    <div><i class="num">4</i><b>加總，重複一萬次</b><span id="stp4">每一次都得到一個可能的月底總額，數一數超過預算的有幾次。</span></div>
+  </div>
+  <div class="model">
+    <div><span class="num" id="mDaily">—</span><small>日常小額支出，平均每天</small></div>
+    <div><span class="num" id="mLam">—</span><small>大額支出（單筆 ≥ $500）平均隔幾天出現一次</small></div>
+    <div><span class="num" id="mSev">—</span><small>大額支出平均一次多少</small></div>
+  </div>
+  <details style="margin:0 0 28px"><summary>給想看公式的人：集體風險模型（frequency–severity）</summary><div class="eq">月底總支出 = 已花金額 + Σ<sub>剩餘每天</sub> 日常支出 + Σ<sub>k=1…N</sub> 大額支出<sub>k</sub>，N ~ Poisson(λ × 剩餘天數)</div><p style="font-size:14px;color:var(--mute)">這是保險公司估計理賠總額的標準做法：把「多常發生」（頻率，Poisson 分配）和「一次多少錢」（金額）分開估計，再用蒙地卡羅模擬加總。</p></details>
+  <h3>回測：模型過去準不準？</h3>
+  <p class="lead" style="font-size:15px">假裝站在過去某一天，只用那天以前的資料預測月底，再和實際結果比對。實際值落在 90% 預測區間內就算命中。</p>
+  <div class="scroll"><table><thead><tr><th>站在哪天預測</th><th class="r">預測中位數</th><th class="r">90% 預測區間</th><th class="r">實際月底</th><th>結果</th></tr></thead><tbody id="bt"><tr><td colspan="5">計算中…</td></tr></tbody></table></div>
+  <details id="code"><summary>看 Python 程式碼（model.py，numpy + pandas）</summary><p style="font-size:14px;color:var(--mute);margin:0 0 10px">模型、回測都先用這份 Python 程式建立與驗證。為了讓滑桿即時反應，網頁上的計算用同一套演算法的 JavaScript 版（engine.js）執行，兩者算出的參數與回測結果一致。</p><button class="copy" id="copy" type="button">複製程式碼</button><pre><code id="src">載入中…</code></pre></details>
+</div></section>
+
+<style>
+.biz{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px}
+.biz div{background:var(--soft);border-radius:16px;padding:16px}
+.biz b{display:block;font-size:17px;margin-bottom:4px}
+.biz p{margin:0;color:var(--mute);font-size:15px}
+@media(max-width:840px){.biz{grid-template-columns:minmax(0,1fr)}}
+</style>
+<section id="business"><div class="wrap">
+  <h2>商業模式：超支預警，做成數位帳戶的功能</h2>
+  <p class="lead">大學生常見的問題不是「花太多」，而是「月底才發現花太多」。這個模型在月中就能算出超支機率，還能告訴你怎麼調整。</p>
+  <div class="biz">
+    <div><b>給學生：免費的月中預警</b><p>超支機率超過門檻時推播提醒，並給出「晚餐控制在 $150 以內，機率會降到幾 %」這種具體建議。</p></div>
+    <div><b>給銀行：吸引年輕客戶</b><p>學生數位帳戶本來就有完整的消費紀錄，把模型做成內建功能，提高開戶數與使用頻率。</p></div>
+    <div><b>延伸：分期與保險定價</b><p>大額支出的頻率與金額，是設計小額分期和學生保險定價需要的基礎資料。</p></div>
+  </div>
+</div></section>
+
+<style>
+.up{display:flex;flex-wrap:wrap;gap:12px;align-items:center}
+.up label,.up button{display:inline-flex;align-items:center;height:44px;padding:0 18px;border-radius:22px}
+.up label{background:var(--ink);color:var(--bg);font-weight:700;cursor:pointer}
+.up input{position:absolute;opacity:0;width:1px;height:1px}
+.up label:focus-within{outline:3px solid var(--pinkd);outline-offset:2px}
+.up button{border:2px solid var(--ink);background:none;color:var(--ink)}
+#upMsg{font-size:14px;color:var(--mute)}
+textarea{width:100%;font:15px/1.5 "Noto Sans TC",monospace;padding:10px 12px;border:2px solid var(--line);border-radius:12px;background:var(--bg);color:var(--ink)}
+#report{margin-top:16px}
+#report .rep{background:var(--soft);border-radius:16px;padding:14px 16px;font-size:15px}
+#report .rep.err{background:color-mix(in srgb,var(--red) 14%,var(--bg))}
+#report ul,.auto{margin:6px 0 0;padding-left:20px;color:var(--mute);font-size:14px}.auto li{margin-bottom:6px}
+#report table{margin-top:10px;font-size:14px}
+.fmt{background:var(--soft);border-radius:12px;padding:12px;font-size:13px}
+footer{max-width:1240px;margin:0 auto;padding:20px 20px 48px;font-size:13px;color:var(--mute)}
+</style>
+<section id="yours"><div class="wrap">
+  <h2>換成你自己的記帳資料</h2>
+  <p class="lead">上傳記帳 App 匯出的檔案、Excel，或直接從試算表複製貼上，整頁都會用你的資料重算。計算在你的瀏覽器裡完成，資料不會上傳到任何地方。</p>
+  <div class="up"><label>選擇檔案（CSV／Excel）<input type="file" id="file" accept=".csv,.tsv,.txt,.xlsx,.xls"></label><button id="demo" type="button">換回範例資料</button><span id="upMsg"></span></div>
+  <p style="font-size:15px;margin:18px 0 6px;font-weight:700">或直接貼上（從 Excel、Google 試算表複製整個範圍）</p>
+  <textarea id="paste" rows="5" placeholder="例如：&#10;2026/12/1  午餐 自助餐  $120&#10;115/12/02 22:40  鹽酥雞  1,200"></textarea>
+  <div class="up" style="margin-top:8px"><button id="pasteBtn" type="button">分析貼上的資料</button></div>
+  <div id="report"></div>
+  <details style="margin-top:20px"><summary>網頁會自動幫你處理這些</summary><ul class="auto">
+    <li><b>欄位順序、標題名稱不拘</b>：認得「日期、消費時間、金額、支出、分類、備註、項目」等常見名稱；沒有標題列也會依內容判斷哪一欄是日期、哪一欄是金額。</li>
+    <li><b>日期寫法</b>：2026-12-01、2026/12/1、2026年12月1日、民國 115/12/01、12/1/2026 都可以，後面帶時間也沒關係。</li>
+    <li><b>金額寫法</b>：$1,200、NT$120、120元、-30（記帳 App 常把支出記成負數）都會自動整理。</li>
+    <li><b>收入會自動跳過</b>：如果有「收支」欄位，標成收入的那幾筆不計算。</li>
+    <li><b>一個月一張工作表也可以</b>：Excel 裡的每張工作表都會讀，合計、本金這類統計列會自動跳過。</li>
+    <li><b>同一天只寫一次日期也可以</b>：日期空白的列會沿用上面最近一列的日期。</li>
+    <li><b>退款會自動扣回</b>：負數（例如押金退回）會從之前同類、金額夠大的那筆支出扣掉。</li>
+    <li><b>必要開銷不會被當成可以省的錢</b>：學費、房租、醫療這類大額支出，模擬時照常計算，但「大筆購物少一半」不會動到它們。</li>
+    <li><b>沒有分類也可以</b>：會依備註判斷，例如「麥當勞」歸餐食、「Uber」歸通勤、「講義影印」歸學習。</li>
+    <li><b>判斷哪一餐</b>：備註寫早餐、午餐、晚餐、宵夜就照寫的算；沒寫但有時間的話，依時間判斷（例如晚上 10 點以後算宵夜）。</li>
+    <li><b>中文編碼</b>：UTF-8 和 Big5（舊版 Excel 存的 CSV）都讀得懂。</li>
+  </ul></details>
+</div></section>
+<footer>範例資料：一位台大工管系學生 2026/9/17–12/13 的記帳紀錄，共 263 筆，只公開日期、金額、分類。資料清理：3 筆分類填錯的餐費改回「餐食」；9 月紀錄不完整，模型與比較從 10 月起算；醫療相關支出併入「其他」。模擬為統計估計，不構成理財建議。</footer>
+
+<script src="engine.js"></script>
+<script src="importer.js"></script>
+<script>
+{
+const $=id=>document.getElementById(id);
+const money=n=>"$"+Math.round(n).toLocaleString("en-US");
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const pct=x=>x>.995?">99%":x<.005?"<1%":Math.round(x*100)+"%";
+const PRESETS=[["照舊",500,0,100],["小省一點",220,30,100],["省錢模式",160,70,60],["極限省錢",120,100,0]];
+const ICON={
+ "餐食":'<circle cx="16" cy="16" r="15" fill="#ffe7b0"/><path d="M6 15h20q-1 9-10 9T6 15z" fill="#ff9a3c"/><path d="M10 13q2-5 6-5t6 5" fill="#fff" stroke="#e8e0d0"/><path d="M19 4l6 8M22 3l6 8" stroke="#8a5a2b" stroke-width="2" stroke-linecap="round"/>',
+ "生活用品":'<circle cx="16" cy="16" r="15" fill="#dff3ff"/><rect x="8" y="12" width="16" height="13" rx="3" fill="#56b4f0"/><path d="M12 12q0-6 4-6t4 6" fill="none" stroke="#2c84c2" stroke-width="2.4"/>',
+ "通勤":'<circle cx="16" cy="16" r="15" fill="#e2f7ec"/><rect x="9" y="6" width="14" height="17" rx="4" fill="#22b884"/><rect x="11" y="9" width="10" height="6" rx="1.5" fill="#fff"/><circle cx="12.5" cy="19" r="1.6" fill="#fff"/><circle cx="19.5" cy="19" r="1.6" fill="#fff"/><path d="M11 23l-2 4M21 23l2 4" stroke="#1d2340" stroke-width="2" stroke-linecap="round"/>',
+ "學習":'<circle cx="16" cy="16" r="15" fill="#ece6ff"/><path d="M7 9q5-2 9 1v15q-4-3-9-1z" fill="#8b6cf0"/><path d="M25 9q-5-2-9 1v15q4-3 9-1z" fill="#a990ff"/>',
+ "運動":'<circle cx="16" cy="16" r="15" fill="#fff0d6"/><rect x="10" y="14.5" width="12" height="3" fill="#1d2340"/><rect x="6" y="10" width="4" height="12" rx="1.5" fill="#ff7a59"/><rect x="22" y="10" width="4" height="12" rx="1.5" fill="#ff7a59"/>',
+ "娛樂":'<circle cx="16" cy="16" r="15" fill="#ffe1ea"/><path d="M16 6l3 6.5 7 .8-5.2 4.8 1.4 7L16 21.6 9.8 25.1l1.4-7L6 13.3l7-.8z" fill="#ff7aa2"/>',
+ "其他":'<circle cx="16" cy="16" r="15" fill="#eef0f5"/><circle cx="10" cy="16" r="2.4" fill="#646a85"/><circle cx="16" cy="16" r="2.4" fill="#646a85"/><circle cx="22" cy="16" r="2.4" fill="#646a85"/>'};
+const icon=c=>`<svg viewBox="0 0 32 32" aria-hidden="true">${ICON[c]||ICON["其他"]}</svg>`;
+let py,ov,res,busy=false,again=false;
+
+let STRATS=[];
+const chosen=new Set();let saves={};
+const val=id=>+$(id+"N").value;
+function stratP(P={cap:{},skip:{},commute:1,freq:1,catMul:{},noteCut:{}}){
+  for(const s of STRATS)if(chosen.has(s.id)){
+    for(const[k,x]of Object.entries(s.P.cap||{}))P.cap[k]=Math.min(P.cap[k]??Infinity,x);
+    for(const[k,x]of Object.entries(s.P.skip||{}))P.skip[k]=Math.max(P.skip[k]||0,x);
+    if(s.P.commute!=null)P.commute=Math.min(P.commute,s.P.commute);
+    if(s.P.freq!=null)P.freq*=s.P.freq;
+    for(const[k,x]of Object.entries(s.P.catMul||{}))P.catMul[k]=Math.min(P.catMul[k]??1,x);
+    for(const[k,x]of Object.entries(s.P.noteCut||{}))P.noteCut[k]=Math.max(P.noteCut[k]||0,x);
+  }
+  return P;
+}
+function opts(){
+  const P={budget:Math.max(1,val("budget")),cap:{},skip:{},commute:1,freq:Math.max(0,val("freq"))/100,catMul:{},noteCut:{}};
+  const c=val("cap");if(c<500)for(const k of["早餐","午餐","晚餐"])P.cap[k]=Math.max(0,c);
+  const sk=Math.min(100,Math.max(0,val("skip")))/100;P.skip={點心:sk,宵夜:sk};
+  return stratP(P);
+}
+const isBaseline=()=>val("cap")>=500&&val("skip")===0&&val("freq")===100&&!chosen.size;
+function labels(){
+  const cur=[val("cap"),val("skip"),val("freq")].join();
+  $("chips").querySelectorAll("button").forEach((b,i)=>b.setAttribute("aria-pressed",!chosen.size&&PRESETS[i].slice(1).join()===cur));
+}
+const setV=(id,v)=>{$(id).value=v;$(id+"N").value=v};
+$("chips").innerHTML=PRESETS.map(p=>`<button type="button" aria-pressed="false">${p[0]}</button>`).join("");
+$("chips").querySelectorAll("button").forEach((b,i)=>b.addEventListener("click",()=>{const p=PRESETS[i];setV("cap",p[1]);setV("skip",p[2]);setV("freq",p[3]);chosen.clear();document.querySelectorAll("#strats input").forEach(x=>x.checked=false);update()}));
+for(const id of["budget","cap","skip","freq"]){
+  $(id).addEventListener("input",()=>{$(id+"N").value=$(id).value;update()});
+  $(id+"N").addEventListener("input",()=>{if($(id+"N").value==="")return;$(id).value=$(id+"N").value;update()});
+}
+function renderStrats(){
+  const r=JSON.parse(py.globals.get("strategies")());
+  STRATS=r.list;saves={};STRATS.forEach(x=>saves[x.id]=x.save);chosen.clear();
+  $("strats").innerHTML=STRATS.length?STRATS.map((x,i)=>`<label class="st"><input type="checkbox" data-id="${esc(x.id)}"><div><b>${i===0?'<small class="best">最有效</small>':""}${esc(x.t)}</b><span>${esc(x.d)}</span><em>每月約省 ${money(x.save)}</em></div></label>`).join(""):'<p>你的資料裡找不到每月能省超過 $50 的項目，花錢已經很節制了！</p>';
+  $("stratNote").textContent=r.hidden?`另有 ${r.hidden} 個項目每月省不到 $50，沒有列出來。`:"";
+  $("strats").querySelectorAll("input").forEach(x=>x.addEventListener("change",()=>{x.checked?chosen.add(x.dataset.id):chosen.delete(x.dataset.id);update()}));
+}
+labels();
+
+function update(){
+  labels();
+  if(!py)return;
+  if(busy){again=true;return}
+  busy=true;
+  requestAnimationFrame(()=>{
+    try{res=JSON.parse(py.globals.get("run")(JSON.stringify(opts())));show()}catch(e){$("cmp").textContent="計算出錯："+e.message}
+    busy=false;if(again){again=false;update()}
+  });
+}
+const MOOD=[[.2,"happy","存得住！"],[.5,"ok","應該還行～"],[.8,"worry","有點危險…"],[1.01,"broke","我要破產了！"]];
+function show(){
+  const o=opts(),p=res.prob,mo=+ov.asOf.slice(5,7),day=+ov.asOf.slice(8);
+  const isBase=isBaseline();
+  const baseProb=isBase?p:JSON.parse(py.globals.get("run")(JSON.stringify({budget:o.budget}))).prob;
+  $("prob").textContent=pct(p);$("prob").className="prob num"+(p<.3?" ok":"");
+  $("probL").textContent="超過 "+money(o.budget)+" 預算的機率";
+  $("headline").innerHTML=(isBase?"照現在的習慣，":"這樣調整之後，")+mo+" 月超支的機率是 <b class=\""+(p<.3?"ok":"")+"\">"+pct(p)+"</b>";
+  const md=MOOD.find(m=>p<m[0]);
+  $("pig").setAttribute("class","pig m-"+md[1]);$("bubble").textContent=md[2];
+  $("sCount").textContent=chosen.size+" 項";
+  $("sSave").textContent=money(chosen.size?+py.globals.get("saving")(JSON.stringify(stratP())):0);
+  $("sProb").textContent=pct(baseProb)+" → "+pct(p);
+  const left=STRATS.filter(s=>!chosen.has(s.id)).sort((a,b)=>saves[b.id]-saves[a.id]);
+  $("tip").innerHTML=left.length?`最划算的下一步：勾選<b>「${esc(left[0].t)}」</b>，每月約可再省 ${money(saves[left[0].id])}。`:(p>.5?"全部都勾了，機率還是很高：問題出在已經花掉的錢太多，可以考慮把預算調高，或下個月一開始就照這些策略做。":"全部都勾了，這個月應該守得住！");
+  $("fSpent").textContent=money(ov.base);$("fSpentL").textContent=mo+"/1–"+mo+"/"+day+" 已花";
+  $("fLeft").textContent=ov.D+" 天";$("fMed").textContent=money(res.p50);
+  $("fAllow").textContent=res.allow>0?money(res.allow):"$0";
+  let t=res.allow>0?`剩下 ${ov.D} 天，每天最多只能花 ${money(res.allow)}；過去平均每天花 ${money(res.hist)}。`:"預算已經用完了。";
+  if(!isBase)t+=` 照舊的話超支機率是 ${pct(baseProb)}，這樣調整後是 ${pct(p)}。`;
+  $("cmp").textContent=t;
+  $("histNote").textContent=`中位數 ${money(res.p50)}；90% 的情況落在 ${money(res.p5)} 到 ${money(res.p95)} 之間。`;
+  $("fanH").textContent=res.alreadyOver?"本月已經超過預算":res.overDay?`照這樣下去，預計 ${mo}/${res.overDay} 左右花完預算`:"照這樣下去，月底前大概不會花完預算";
+  drawFan();drawHist();
+}
+function axisY(mx){const st=mx>30000?10000:5000,a=[];for(let v=0;v<=mx;v+=st)a.push(v);return a}
+function drawFan(){
+  const svg=$("fan");if(!res)return;
+  const W=svg.clientWidth||700,H=320,pl=52,pr=16,pt=16,pb=28,o=opts();
+  const last=+ov.monthEnd.slice(8),day=+ov.asOf.slice(8),mo=+ov.asOf.slice(5,7);
+  const hi=res.band[2],lo=res.band[0],md=res.band[1];
+  const mx=Math.max(o.budget*1.15,...hi,res.actual[res.actual.length-1])*1.05;
+  const x=d=>pl+(d-1)/(last-1)*(W-pl-pr),y=v=>pt+(1-v/mx)*(H-pt-pb);
+  let s="";
+  for(const v of axisY(mx))s+=`<line x1="${pl}" x2="${W-pr}" y1="${y(v)}" y2="${y(v)}" stroke="currentColor" opacity=".1"/><text x="${pl-8}" y="${y(v)+4}" text-anchor="end" font-size="12" fill="currentColor" opacity=".6">${v?(v/1000)+"k":"0"}</text>`;
+  for(let d=1;d<=last;d++)if(d===1||d%5===0)s+=`<text x="${x(d)}" y="${H-8}" text-anchor="middle" font-size="12" fill="currentColor" opacity=".6">${mo}/${d}</text>`;
+  if(hi.length){
+    const base=res.actual[res.actual.length-1];
+    const up=[[day,base],...hi.map((v,i)=>[day+1+i,v])],dn=[[day,base],...lo.map((v,i)=>[day+1+i,v])];
+    s+=`<path d="M${up.map(p=>x(p[0])+","+y(p[1])).join("L")}L${dn.reverse().map(p=>x(p[0])+","+y(p[1])).join("L")}Z" fill="#ff7aa2" opacity=".28"/>`;
+    s+=`<path d="M${[[day,base],...md.map((v,i)=>[day+1+i,v])].map(p=>x(p[0])+","+y(p[1])).join("L")}" fill="none" stroke="#e0507e" stroke-width="2.5" stroke-dasharray="6 5"/>`;
+  }
+  s+=`<path d="M${res.actual.map((v,i)=>x(i+1)+","+y(v)).join("L")}" fill="none" stroke="currentColor" stroke-width="3.5" stroke-linejoin="round"/>`;
+  const by=y(o.budget);
+  s+=`<line x1="${pl}" x2="${W-pr}" y1="${by}" y2="${by}" stroke="#ff4d5e" stroke-width="2.5" stroke-dasharray="8 6"/><text x="${pl+6}" y="${by-7}" font-size="13" font-weight="700" fill="#ff4d5e">預算 ${money(o.budget)}</text>`;
+  const ax=x(day),ay=y(res.actual[res.actual.length-1]);
+  s+=`<circle cx="${ax}" cy="${ay}" r="6" fill="currentColor"/><text x="${ax-10}" y="${ay-12}" text-anchor="end" font-size="13" font-weight="700" fill="currentColor">已花 ${money(ov.base)}</text>`;
+  if(res.overDay){const ox=x(res.overDay);s+=`<circle cx="${ox}" cy="${by}" r="7" fill="#ff4d5e"/><text x="${ox}" y="${by+24}" text-anchor="${ox>W-120?"end":"middle"}" font-size="13" font-weight="700" fill="#ff4d5e">${mo}/${res.overDay} 爆預算</text>`}
+  if(md.length){const ex=x(last),ey=y(md[md.length-1]);s+=`<text x="${ex-4}" y="${ey-10}" text-anchor="end" font-size="13" font-weight="700" fill="#e0507e">月底約 ${money(res.p50)}</text>`}
+  svg.setAttribute("viewBox",`0 0 ${W} ${H}`);svg.innerHTML=s;
+}
+function drawHist(){
+  const svg=$("hist");if(!res)return;
+  const W=svg.clientWidth||600,H=260,pl=8,pb=26,o=opts(),f=res.final,n=f.length;
+  const srt=[...f].sort((a,b)=>a-b),q=p=>srt[Math.min(n-1,Math.floor(p*n))];
+  const lo=Math.min(q(.002),o.budget)-400,hi=Math.max(q(.998),o.budget)+400;
+  const nb=Math.max(12,Math.min(46,Math.floor(W/16))),bw=(hi-lo)/nb,c=new Array(nb).fill(0);
+  for(const v of f)c[Math.min(nb-1,Math.max(0,Math.floor((v-lo)/bw)))]++;
+  const mx=Math.max(...c),x=v=>pl+(v-lo)/(hi-lo)*(W-2*pl),y=k=>H-pb-k/mx*(H-pb-28);
+  let s="";
+  c.forEach((k,i)=>{const x0=x(lo+i*bw),x1=x(lo+(i+1)*bw),over=lo+(i+.5)*bw>o.budget;s+=`<rect x="${x0+1}" y="${y(k)}" width="${Math.max(1,x1-x0-2)}" height="${H-pb-y(k)}" rx="2" fill="${over?"#ff4d5e":"#22b884"}"/>`});
+  const bx=x(o.budget),right=bx>W-150;
+  s+=`<line x1="${bx}" x2="${bx}" y1="14" y2="${H-pb}" stroke="currentColor" stroke-width="2.5" stroke-dasharray="6 5"/><text x="${bx+(right?-6:6)}" y="16" font-size="13" font-weight="700" text-anchor="${right?"end":"start"}" fill="currentColor">預算 ${money(o.budget)}</text>`;
+  const st=(hi-lo)>12000?4000:(hi-lo)>6000?2000:1000;
+  for(let t=Math.ceil(lo/st)*st;t<=hi;t+=st)s+=`<text x="${x(t)}" y="${H-6}" font-size="12" text-anchor="middle" fill="currentColor" opacity=".6">${money(t)}</text>`;
+  svg.setAttribute("viewBox",`0 0 ${W} ${H}`);svg.innerHTML=s;
+}
+const fro=new ResizeObserver(drawFan);fro.observe($("fan"));
+const hro=new ResizeObserver(drawHist);hro.observe($("hist"));
+
+function staticParts(){
+  const mo=m=>+m.slice(5)+" 月",lastM=ov.asOf.slice(0,7),partial=ov.asOf<ov.monthEnd;
+  const lab=m=>mo(m)+(m===lastM&&partial?"*":"");
+  const mx=Math.max(...ov.cats.flatMap(c=>c.values),1);
+  $("cats").innerHTML=ov.cats.map(c=>`<div class="cat"><b>${icon(c.name)}${esc(c.name)}</b><div class="rows">${c.values.map((v,i)=>`<div><span>${lab(ov.months[i])}</span><i style="width:${v/mx*100}%"></i><span class="num">${money(v)}</span></div>`).join("")}</div></div>`).join("");
+  const top=ov.cats[0],share=top.values.reduce((a,b)=>a+b,0)/ov.total;
+  $("whereH").textContent=top.name+"占了 "+Math.round(share*100)+"% 的支出";
+  $("whereL").textContent=`${mo(ov.months[0])}起共 ${ov.count} 筆、${money(ov.total)}。`+(partial?`* ${mo(lastM)}只到 ${+ov.asOf.slice(8)} 日。`:"");
+  const mm=Math.max(...ov.meals.map(m=>m.avg),1);
+  $("meals").innerHTML=ov.meals.length?ov.meals.map(m=>`<div><b>${esc(m.name)}</b><i style="width:${m.avg/mm*100}%"></i><span class="num">${money(m.avg)} · ${m.n} 次</span></div>`).join(""):"<p>沒有可辨識的正餐紀錄。</p>";
+  const din=ov.meals.find(m=>m.name==="晚餐");
+  $("mealNote").textContent=din?`晚餐平均 ${money(din.avg)}，是最貴的一餐，所以「正餐單價上限」是最有效的省錢方法。`:"";
+  // calendar
+  const vals=ov.calendar.map(c=>c.v).sort((a,b)=>a-b),cap=vals[Math.floor(vals.length*.95)]||1;
+  const months={};ov.calendar.forEach(c=>(months[c.d.slice(0,7)]=months[c.d.slice(0,7)]||[]).push(c));
+  $("cal").innerHTML=Object.entries(months).map(([m,days])=>{
+    const [Y,M]=m.split("-").map(Number),lead=new Date(Y,M-1,+days[0].d.slice(8)).getDay();
+    return `<div><h3>${Y} 年 ${M} 月</h3><div class="grid">${"日一二三四五六".split("").map(w=>`<b>${w}</b>`).join("")}${"<span></span>".repeat(lead)}${days.map(c=>{const k=Math.min(1,c.v/cap);return`<i class="${c.v>=500?"big":""}" title="${M}/${+c.d.slice(8)} ${money(c.v)}" style="background:color-mix(in srgb,var(--pink) ${Math.round(k*100)}%,var(--soft))">${+c.d.slice(8)}</i>`}).join("")}</div></div>`}).join("");
+  const peak=ov.calendar.reduce((a,b)=>b.v>a.v?b:a);
+  $("calH").textContent=`最會花的一天：${+peak.d.slice(5,7)}/${+peak.d.slice(8)}，花了 ${money(peak.v)}`;
+  $("mDaily").textContent=money(ov.daily);
+  $("mLam").textContent=ov.lam?(1/ov.lam).toFixed(1)+" 天":"—";
+  $("mSev").textContent=ov.sev?money(ov.sev):"—";
+  const M=+ov.asOf.slice(5,7);
+  $("stp1").textContent=`${M} 月 1 日到 ${+ov.asOf.slice(8)} 日，已經花了 ${money(ov.base)}。這部分不會變。`;
+  $("stp2").textContent=`從你過去的日子裡隨機抽一天，照那天的花法（三餐、捷運、點心）再花一次。過去平均每天 ${money(ov.daily)}。`;
+  $("stp3").textContent=ov.lam?`依過去的頻率決定今天有沒有單筆 $500 以上的開銷：大約每 ${(1/ov.lam).toFixed(1)} 天一次，平均一次 ${money(ov.sev)}。`:"過去沒有大額支出，這一步跳過。";
+  $("stp4").textContent=`剩下 ${ov.D} 天都這樣做完，就得到一個「可能的月底總額」。重複 10,000 次，數一數有幾次超過預算，就是超支機率。`;
+  renderStrats();
+  $("bt").innerHTML=ov.backtest.length?ov.backtest.map(r=>`<tr><td>${esc(r.cut)}</td><td class="num">${money(r.mid)}</td><td class="num">${money(r.lo)} – ${money(r.hi)}</td><td class="num">${money(r.actual)}</td><td><span class="tag ${r.hit?"hit":"miss"}">${r.hit?"命中":r.actual>r.hi?"低估":"高估"}</span></td></tr>`).join(""):'<tr><td colspan="5">資料還不到一個完整月份，無法回測。</td></tr>';
+}
+function loadData(text,start){
+  const out=JSON.parse(py.globals.get("load")(text,start));
+  if(out.error)throw new Error(out.error);
+  ov=out;staticParts();update();
+}
+let demoCsv="";
+function useImport(r){
+  const box=$("report");
+  if(r.error){box.innerHTML=`<div class="rep err">${esc(r.error)}</div>`;return}
+  const R=r.report,sk=R.skip,skipped=sk.date+sk.amount+sk.income+sk.refund;
+  try{loadData(IMPORTER.toCsv(r.records),"")}catch(e){box.innerHTML=`<div class="rep err">${esc(e.message)}</div>`;return}
+  $("sub").textContent="以你上傳的記帳資料計算。";$("upMsg").textContent="";
+  box.innerHTML=`<div class="rep"><b>讀到 ${r.records.length} 筆支出，整頁已改用你的資料。</b><ul>
+    <li>日期：${esc(R.date)}　金額：${esc(R.amount)}　分類：${esc(R.category)}　備註：${esc(R.note)}</li>
+    ${R.sheets&&R.sheets.length>1?`<li>讀了 ${R.sheets.length} 個工作表：${esc(R.sheets.join("、"))}</li>`:""}
+    <li>辨識出 ${R.meals} 筆正餐（早、午、晚餐）</li>
+    ${R.filled?`<li>${R.filled} 列沒寫日期，沿用上面最近一列的日期</li>`:""}
+    ${R.netted?`<li>${R.netted} 筆退款（負數）已從原本那筆支出扣掉，例如押金退回</li>`:""}
+    ${sk.summary?`<li>${sk.summary} 列是合計、本金這類統計列，不算進去</li>`:""}
+    ${skipped?`<li>略過 ${skipped} 列：${[sk.date&&sk.date+" 列日期看不懂",sk.amount&&sk.amount+" 列沒有金額",sk.income&&sk.income+" 列是收入",sk.refund&&sk.refund+" 筆退款找不到對應的支出"].filter(Boolean).join("、")}</li>`:""}</ul>
+    <div class="scroll"><table><thead><tr><th>日期</th><th class="r">金額</th><th>分類</th><th>判斷為</th></tr></thead><tbody>${r.records.slice(0,5).map(x=>`<tr><td>${esc(x.d)}</td><td class="num">${money(x.a)}</td><td>${esc(x.c)}</td><td>${esc(x.t||"—")}</td></tr>`).join("")}</tbody></table></div></div>`;
+}
+$("file").addEventListener("change",async e=>{
+  const f=e.target.files[0];if(!f||!py)return;
+  $("upMsg").textContent="讀取中…";
+  try{useImport(await IMPORTER.fromFile(f))}catch(err){$("upMsg").textContent="";useImport({error:"讀取失敗："+err.message})}
+});
+$("pasteBtn").addEventListener("click",()=>{const t=$("paste").value.trim();if(!t||!py)return;useImport(IMPORTER.fromText(t))});
+$("demo").addEventListener("click",()=>{if(!py)return;loadData(demoCsv,"2026-10-01");$("file").value="";$("upMsg").textContent="";$("report").innerHTML="";$("sub").textContent="把記帳變成精算問題：用「頻率 × 金額」模型，模擬一萬種本月剩下日子的可能，算出超過預算的機率。"});
+$("copy").addEventListener("click",async()=>{try{await navigator.clipboard.writeText($("src").textContent);$("copy").textContent="已複製"}catch(e){$("copy").textContent="無法複製，請手動選取"}});
+
+(async()=>{
+  try{
+    const [src,csv]=await Promise.all([fetch("model.py").then(r=>r.text()),fetch("data.csv").then(r=>r.text())]);
+    $("src").textContent=src;demoCsv=csv;
+    py={globals:{get:n=>ENGINE[n]}};
+    loadData(demoCsv,"2026-10-01");
+    $("load").hidden=true;
+  }catch(e){$("load").textContent="載入失敗，請重新整理頁面。（"+e.message+"）"}
+})();
+}
+</script>
+</body>
+</html>
