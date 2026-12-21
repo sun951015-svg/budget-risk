@@ -151,6 +151,7 @@ h2{{font-weight:900!important}}
 .kick{{font-size:14px;color:#646a85;margin:0 0 8px}}
 .band h1{{font-size:clamp(30px,5vw,50px);line-height:1.1;margin:0 0 10px;font-weight:900;color:{INK};padding:0}}
 .band h1 b{{color:{RED}}}.band h1 b.ok{{color:{MINT}}}
+.band h1 .nw{{display:inline-block;max-width:100%}}
 .figs{{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin-top:18px}}
 @media(max-width:760px){{.figs{{grid-template-columns:repeat(2,minmax(0,1fr))}}}}
 .figs div{{background:#fff;border-radius:16px;padding:12px 14px}}
@@ -198,7 +199,9 @@ svg = (HERE / "pig.svg").read_text(encoding="utf-8").replace(
     '<svg class="pig m-ok"', f'<svg xmlns="http://www.w3.org/2000/svg" class="pig m-{mood[1]}"', 1)
 svg = svg.replace("<defs>", f"<style>{(HERE / 'pig.css').read_text(encoding='utf-8')}</style><defs>", 1)
 pig = f'<img class="pig" alt="存錢筒小豬：{mood[2]}" src="data:image/svg+xml;base64,{base64.b64encode(svg.encode()).decode()}">'
-lead = ("照現在的習慣，" if is_base else "這樣調整之後，") + f"{mo} 月超支的機率是 <b class='{'ok' if p < .3 else ''}'>{pct(p)}</b>"
+# 標題分成三段，只在段與段之間換行，避免「機率／是 >99%」這種斷法
+lead = (f"<span class='nw'>{'照現在的習慣，' if is_base else '這樣調整之後，'}</span><span class='nw'>{mo} 月</span>"
+        f"<span class='nw'>超支的機率是 <b class='{'ok' if p < .3 else ''}'>{pct(p)}</b></span>")
 src_note = "以你上傳的記帳資料計算" if ss["src"] == "user" else "以一位台大學生的真實記帳資料為例"
 st.html(f"""<div class="band"><div class="hd"><div>
 <p class="kick">大學生超支風險模擬器 · {src_note} · Python（numpy、pandas）＋ Streamlit</p>
