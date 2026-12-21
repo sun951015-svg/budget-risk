@@ -5,6 +5,7 @@
     日常支出：從歷史的某一天隨機抽一整天（bootstrap），保留真實波動
     大額支出：每天發生次數 ~ Poisson(λ)，金額從歷史大額中隨機抽
               分成「必要」（學費、房租、醫療…）與「非必要」兩組
+    參數不確定性：λ 本身也是估出來的，每條路徑先抽 λ ~ Gamma(次數 + 1/2, 天數)（Poisson–Gamma）
 """
 
 import re
@@ -20,6 +21,10 @@ SNACK = ["點心", "宵夜"]            # 可以少買的
 ESS = "學費|學雜費|房租|租金|押金|一押|居住|醫療|看診|掛號|保險|電信|電話費|水電|手續費"
 COMMUTE = "通勤|交通"
 rng = np.random.default_rng()
+# 參數不確定性：大額發生率 λ 是從有限的天數估出來的，不是確定的值。
+# True 時每條模擬路徑先從後驗分配 λ ~ Gamma(次數 + 1/2, 天數) 抽一個 λ（Poisson–Gamma，Jeffreys 先驗），再抽每天的次數。
+PARAM_UNC = True
+PRIOR_SHAPE = 0.5
 
 
 def var_tvar(x, level):
@@ -56,7 +61,8 @@ class Model:
 class Ledger:
     """一本記帳資料。欄位：date, amount, category, type（早餐/午餐/晚餐/宵夜/點心/空白）, note"""
 
-    def __init__(self, df: pd.DataFrame, start=None):
+    def __init__(self, df: pd.DataFrame, start=None, param_unc=None):
+        self.unc = PARAM_UNC if param_unc is None else param_unc   # 要不要考慮參數不確定性
         df = df.copy()
         for c in ["category", "type", "note"]:
             df[c] = df[c].fillna("").astype(str) if c in df else ""
@@ -109,14 +115,17 @@ class Ledger:
         if D <= 0:
             return np.full((n, 1), float(base))
         routine = rng.choice(self.day_totals(m, P), size=(n, D))
-        return base + np.cumsum(routine + self.big_days(m, n, D, P.get("freq", 1)), axis=1)
+        return base + np.cumsum(routine + self.big_days(m, n, D, P.get("freq", 1), self.unc), axis=1)
 
     @staticmethod
-    def big_days(m: Model, n, D, freq=1):
+    def big_days(m: Model, n, D, freq=1, unc=False):
         """模擬 n 條路徑、每天的大額支出總額（n×D）。freq 是非必要大額發生率的倍數。"""
         big_day = np.zeros((n, D))
         for pool, lam in ((m.opt, m.lam_opt * freq), (m.ess, m.lam_ess)):
             if len(pool) and lam > 0:
+                if unc:                                                 # 每條路徑各自的 λ
+                    T = len(m.days)
+                    lam = rng.gamma(len(pool) + PRIOR_SHAPE, 1 / T, size=(n, 1)) * (lam * T / len(pool))
                 k = rng.poisson(lam, size=(n, D))                       # 每天發生幾次大額
                 kmax = int(k.max())
                 if kmax:
@@ -134,7 +143,7 @@ class Ledger:
         if D <= 0 or not len(days):
             return {"status": "impossible", "cap": None, "now": now, "prob": None}
         routine = rng.choice(days, size=(n, D))
-        room = budget - self.base - self.big_days(m, n, D, freq).sum(axis=1)   # 每條路徑留給日常支出的錢
+        room = budget - self.base - self.big_days(m, n, D, freq, self.unc).sum(axis=1)   # 每條路徑留給日常支出的錢
         prob = lambda x: float((np.minimum(routine, x).sum(axis=1) > room).mean())
         hi = float(days.max())
         if prob(hi) <= target:                                  # 不用省就已經達標

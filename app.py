@@ -101,12 +101,14 @@ def demo_df():
 def analyse(df, start):
     model.rng = np.random.default_rng(7)
     L = Ledger(df, start)
-    return L.backtest(), L.strategies(), L.stats(), L.backtest_daily()
+    out = L.backtest(), L.strategies(), L.stats(), L.backtest_daily()
+    model.rng = np.random.default_rng(7)
+    return *out, Ledger(df, start, param_unc=False).backtest_daily()     # 對照組：λ 當成確定的值
 
 
 df, start = (demo_df(), DEMO_START) if ss["src"] == "demo" else (ss["user_df"], None)
 L = Ledger(df, start)
-bt, (strats, hidden), stats, btd = analyse(df, start)
+bt, (strats, hidden), stats, btd, btd_old = analyse(df, start)
 
 # ---------------- 組合情境 ----------------
 budget = max(1, ss["budget_n"])
@@ -472,6 +474,7 @@ st.divider()
 st.header("電腦怎麼算出「超支機率」？")
 st.markdown('<p class="lead">不用懂數學也能看懂：電腦把「這個月剩下的日子」用過去的花錢習慣重演一萬次，再數一數有幾次超過預算。</p>', unsafe_allow_html=True)
 lam_txt = (f"依過去的頻率決定今天有沒有單筆 $500 以上的開銷：大約每 {1 / stats['lam']:.1f} 天一次，平均一次 {money(stats['sev'])}。"
+           "這個頻率是估出來的、本身也不確定，所以每次重演前會先抽一個頻率。"
            if stats["lam"] else "過去沒有大額支出，這一步跳過。")
 steps = [("先算已經花掉的錢", f"{mo} 月 1 日到 {day} 日，已經花了 {money(L.base)}。這部分不會變。"),
          ("剩下的每一天，抽一天來重演", f"從過去的日子裡隨機抽一天，照那天的花法（三餐、交通、點心）再花一次。過去平均每天 {money(stats['daily'])}。"),
@@ -481,6 +484,9 @@ st.html('<div class="steps">' + "".join(f"<div><i>{i + 1}</i><b>{esc(t)}</b><spa
 with st.expander("給想看公式的人：集體風險模型（frequency–severity）"):
     st.latex(r"\text{月底總支出}=\text{已花}+\sum_{\text{剩餘每天}}\text{日常支出}+\sum_{k=1}^{N}\text{大額支出}_k,\quad N\sim\text{Poisson}(\lambda\times\text{剩餘天數})")
     st.caption("這是保險公司估計理賠總額的標準做法：把「多常發生」（頻率，Poisson 分配）和「一次多少錢」（金額）分開估計，再用蒙地卡羅模擬加總。")
+    st.latex(r"\lambda\sim\text{Gamma}\left(n+\tfrac12,\ T\right),\qquad N\mid\lambda\sim\text{Poisson}(\lambda\times\text{剩餘天數})")
+    st.caption("參數不確定性：λ 是從過去 T 天裡出現 n 次大額估出來的，不是確定的值。所以每次模擬先從 Gamma 分配（Poisson 的共軛分配，"
+               "Jeffreys 先驗）抽一個 λ，再抽次數。資料越少，λ 越不確定，預測區間就越寬。這和保險的信賴度理論是同一個想法。")
 
 st.subheader("回測：模型過去準不準？")
 st.caption("假裝站在過去某一天，只用那天以前的資料預測月底，再和實際結果比對。實際值落在 90% 預測區間內就算命中。")
@@ -507,7 +513,11 @@ if len(btd):
         cal = go.Figure(go.Scatter(x=[40, 100], y=[40, 100], mode="lines", line=dict(color="#9aa0b8", dash="dash"),
                                    hoverinfo="skip", showlegend=False))
         for k, col in zip(kinds, (PINKD, MINT)):
-            g = btd[btd["kind"] == k]
+            g, g0 = btd[btd["kind"] == k], btd_old[btd_old["kind"] == k]
+            cal.add_trace(go.Scatter(x=[l * 100 for l in LV], y=[model.coverage(g0["pit"], l) * 100 for l in LV],
+                                     mode="lines+markers", name=f"{k}・λ 固定（舊）", line=dict(color=col, width=1.5, dash="dot"),
+                                     marker=dict(size=5), opacity=.55,
+                                     hovertemplate="舊：說 %{x:.0f}%，實際命中 %{y:.0f}%<extra></extra>"))
             cal.add_trace(go.Scatter(x=[l * 100 for l in LV], y=[model.coverage(g["pit"], l) * 100 for l in LV],
                                      mode="lines+markers", name=f"{k}（{len(g)} 次）", line=dict(color=col, width=3),
                                      hovertemplate="說 %{x:.0f}%，實際命中 %{y:.0f}%<extra></extra>"))
@@ -542,8 +552,11 @@ if len(btd):
                 f"高估和低估差不多（{lo_:.0%} 低於、{hi_:.0%} 高於區間）")
         parts.append(f"「{k}」說 90% 的區間，實際命中 {model.coverage(g['pit'], .9):.0%}（{len(g)} 次），{side}")
     c90 = np.mean([model.coverage(btd.loc[btd['kind'] == k, 'pit'], .9) for k in kinds])
+    c90_old = np.mean([model.coverage(btd_old.loc[btd_old['kind'] == k, 'pit'], .9) for k in kinds])
     verdict = ("命中比說的少，代表區間偏窄、模型有點太有信心：真正的不確定性比模擬出來的大一些。" if c90 < .86 else
                "命中比說的多，代表區間偏寬、模型比較保守。" if c90 > .94 else "命中率和說的差不多，模型的區間大致可信。")
+    verdict += (f"對照：如果把大額發生率 λ 當成確定的值（點線），說 90% 只命中 {c90_old:.0%}；"
+                f"加入參數不確定性（Poisson–Gamma）後是 {c90:.0%}。")
     n_months = btd.loc[btd["kind"] == "月底", "cut"].dt.to_period("M").nunique()
     st.html('<div class="cmp">' + esc("；".join(parts) + "。" + verdict
             + f"注意：連續幾天的預測會互相重疊，而且月底只有 {n_months} 個月可以對答案，所以實際的樣本比次數看起來少，這個結果只能當參考。")
