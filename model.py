@@ -9,6 +9,7 @@
 """
 
 import re
+from math import comb
 from dataclasses import dataclass
 
 import numpy as np
@@ -25,6 +26,8 @@ rng = np.random.default_rng()
 # True 時每條模擬路徑先從後驗分配 λ ~ Gamma(次數 + 1/2, 天數) 抽一個 λ（Poisson–Gamma，Jeffreys 先驗），再抽每天的次數。
 PARAM_UNC = True
 PRIOR_SHAPE = 0.5
+# 平日、週末分開：True 時週末那幾天只從過去的週末抽，大額發生率也分平日、週末各自估
+WEEKPART = False
 
 
 def var_tvar(x, level):
@@ -48,6 +51,8 @@ class Model:
     ess: np.ndarray        # 必要大額的金額
     lam_opt: float         # 非必要大額每天發生率
     lam_ess: float         # 必要大額每天發生率
+    we_opt: int = 0        # 非必要大額裡，發生在週末的筆數
+    we_ess: int = 0        # 必要大額裡，發生在週末的筆數
 
     @property
     def big(self):
@@ -61,8 +66,9 @@ class Model:
 class Ledger:
     """一本記帳資料。欄位：date, amount, category, type（早餐/午餐/晚餐/宵夜/點心/空白）, note"""
 
-    def __init__(self, df: pd.DataFrame, start=None, param_unc=None):
+    def __init__(self, df: pd.DataFrame, start=None, param_unc=None, weekpart=None):
         self.unc = PARAM_UNC if param_unc is None else param_unc   # 要不要考慮參數不確定性
+        self.wp = WEEKPART if weekpart is None else weekpart       # 要不要平日、週末分開
         df = df.copy()
         for c in ["category", "type", "note"]:
             df[c] = df[c].fillna("").astype(str) if c in df else ""
@@ -84,9 +90,10 @@ class Ledger:
         days = pd.date_range(start, end)
         big = w[w["amount"] >= BIG]
         ess = big["category"].str.contains(ESS) | big["note"].str.contains(ESS)
+        we = big["date"].dt.dayofweek >= 5
         return Model(days, w[w["amount"] < BIG],
                      big.loc[~ess, "amount"].to_numpy(float), big.loc[ess, "amount"].to_numpy(float),
-                     (~ess).sum() / len(days), ess.sum() / len(days))
+                     (~ess).sum() / len(days), ess.sum() / len(days), int((we & ~ess).sum()), int((we & ess).sum()))
 
     @staticmethod
     def day_totals(m: Model, P=None):
@@ -109,22 +116,44 @@ class Ledger:
                 a[key == k] *= 1 - frac
         return a.groupby(s["date"]).sum().reindex(m.days, fill_value=0).to_numpy()
 
-    def simulate(self, m: Model, base, D, P=None, n=N_SIM):
-        """模擬 n 條「剩下 D 天」的累積支出路徑，回傳 n×D 矩陣。"""
+    def weekend(self, m: Model, first, D):
+        """要模擬的 D 天裡，哪幾天是週末（不分平日週末、或歷史裡沒有週末時回傳 None）。"""
+        if not self.wp or first is None:
+            return None
+        hist = m.days.dayofweek >= 5
+        if hist.all() or not hist.any():
+            return None
+        return pd.date_range(first, periods=D).dayofweek.to_numpy() >= 5
+
+    def routine(self, m: Model, totals, n, D, wk):
+        """抽 n×D 天的日常支出。wk 不是 None 時，週末只從過去的週末抽，平日只從平日抽。"""
+        if wk is None:
+            return rng.choice(totals, size=(n, D))
+        hist = m.days.dayofweek >= 5
+        return np.where(wk, rng.choice(totals[hist], size=(n, D)), rng.choice(totals[~hist], size=(n, D)))
+
+    def simulate(self, m: Model, base, D, P=None, n=N_SIM, first=None):
+        """模擬 n 條「剩下 D 天」的累積支出路徑，回傳 n×D 矩陣。first 是要模擬的第一天（平日週末分開時用）。"""
         P = P or {}
         if D <= 0:
             return np.full((n, 1), float(base))
-        routine = rng.choice(self.day_totals(m, P), size=(n, D))
-        return base + np.cumsum(routine + self.big_days(m, n, D, P.get("freq", 1), self.unc), axis=1)
+        wk = self.weekend(m, first, D)
+        routine = self.routine(m, self.day_totals(m, P), n, D, wk)
+        return base + np.cumsum(routine + self.big_days(m, n, D, P.get("freq", 1), self.unc, wk), axis=1)
 
     @staticmethod
-    def big_days(m: Model, n, D, freq=1, unc=False):
-        """模擬 n 條路徑、每天的大額支出總額（n×D）。freq 是非必要大額發生率的倍數。"""
+    def big_days(m: Model, n, D, freq=1, unc=False, wk=None):
+        """模擬 n 條路徑、每天的大額支出總額（n×D）。freq 是非必要大額發生率的倍數。
+        wk 不是 None 時，平日和週末的發生率分開估（各自用平日、週末的筆數÷天數）。"""
         big_day = np.zeros((n, D))
-        for pool, lam in ((m.opt, m.lam_opt * freq), (m.ess, m.lam_ess)):
+        T = len(m.days)
+        T_we = int((m.days.dayofweek >= 5).sum())
+        for pool, lam, n_we, f in ((m.opt, m.lam_opt * freq, m.we_opt, freq), (m.ess, m.lam_ess, m.we_ess, 1)):
             if len(pool) and lam > 0:
-                if unc:                                                 # 每條路徑各自的 λ
-                    T = len(m.days)
+                if wk is not None:                                      # 平日、週末各一個 λ
+                    rate = lambda c, t: (rng.gamma(c + PRIOR_SHAPE, 1 / t, size=(n, 1)) if unc else c / t) * f
+                    lam = np.where(wk, rate(n_we, T_we), rate(len(pool) - n_we, T - T_we))
+                elif unc:                                               # 每條路徑各自的 λ
                     lam = rng.gamma(len(pool) + PRIOR_SHAPE, 1 / T, size=(n, 1)) * (lam * T / len(pool))
                 k = rng.poisson(lam, size=(n, D))                       # 每天發生幾次大額
                 kmax = int(k.max())
@@ -142,8 +171,9 @@ class Ledger:
         now = float(days.mean())
         if D <= 0 or not len(days):
             return {"status": "impossible", "cap": None, "now": now, "prob": None}
-        routine = rng.choice(days, size=(n, D))
-        room = budget - self.base - self.big_days(m, n, D, freq, self.unc).sum(axis=1)   # 每條路徑留給日常支出的錢
+        wk = self.weekend(m, self.as_of + pd.Timedelta(days=1), D)
+        routine = self.routine(m, days, n, D, wk)
+        room = budget - self.base - self.big_days(m, n, D, freq, self.unc, wk).sum(axis=1)   # 每條路徑留給日常支出的錢
         prob = lambda x: float((np.minimum(routine, x).sum(axis=1) > room).mean())
         hi = float(days.max())
         if prob(hi) <= target:                                  # 不用省就已經達標
@@ -160,7 +190,7 @@ class Ledger:
 
     # ---------- 給網頁用的結果 ----------
     def run(self, budget, P=None):
-        paths = self.simulate(self.model, self.base, self.D, P)
+        paths = self.simulate(self.model, self.base, self.D, P, first=self.as_of + pd.Timedelta(days=1))
         final = paths[:, -1]
         band = np.percentile(paths, [5, 50, 95], axis=0)
         over = np.nonzero(band[1] > budget)[0]
@@ -176,7 +206,7 @@ class Ledger:
     def next_month(self, P=None, n=N_SIM):
         """模擬下個月整個月（從 $0 開始）的總支出，回傳 (月份第一天, n 個月底總額)。"""
         first = self.month_end + pd.Timedelta(days=1)
-        return first, self.simulate(self.model, 0.0, first.days_in_month, P, n)[:, -1]
+        return first, self.simulate(self.model, 0.0, first.days_in_month, P, n, first)[:, -1]
 
     def actual_cum(self):
         w = self.df[self.df["date"] >= self.month_start]
@@ -187,6 +217,18 @@ class Ledger:
         m = self.model
         return {"daily": float(self.day_totals(m).mean()), "lam": m.lam,
                 "sev": float(m.big.mean()) if len(m.big) else 0.0}
+
+    def weekpart_stats(self):
+        """平日、週末的花費差多少。p 是「平日週末其實一樣，只是碰巧」時，
+        週末大額筆數至少這麼多的機率（二項分配，單尾）。"""
+        m = self.model
+        we = m.days.dayofweek >= 5
+        d = self.day_totals(m)
+        n_big, k_we, p_we = len(m.big), m.we_opt + m.we_ess, we.mean()
+        p = sum(comb(n_big, i) * p_we ** i * (1 - p_we) ** (n_big - i) for i in range(k_we, n_big + 1))
+        return {"days_wd": int((~we).sum()), "days_we": int(we.sum()),
+                "small_wd": float(d[~we].mean()) if (~we).any() else 0.0, "small_we": float(d[we].mean()) if we.any() else 0.0,
+                "big_wd": n_big - k_we, "big_we": k_we, "p": float(p)}
 
     def saving(self, P):
         """某個策略平均每 30 天能省多少（期望值，不用模擬）。"""
@@ -256,7 +298,7 @@ class Ledger:
                 if (cut - start).days + 1 < 21:
                     continue
                 base = df.loc[(df["date"] >= m_start) & (df["date"] <= cut), "amount"].sum()
-                final = self.simulate(self.fit(start, cut), base, (m_end - cut).days)[:, -1]
+                final = self.simulate(self.fit(start, cut), base, (m_end - cut).days, first=cut + pd.Timedelta(days=1))[:, -1]
                 actual = df.loc[(df["date"] >= m_start) & (df["date"] <= m_end), "amount"].sum()
                 lo, mid, hi = np.percentile(final, [5, 50, 95])
                 rows.append({"站在哪天預測": cut.strftime("%m/%d"), "預測中位數": mid, "90% 下限": lo,
@@ -275,10 +317,10 @@ class Ledger:
             m_end = cut + pd.offsets.MonthEnd(0)
             if cut < m_end <= self.as_of:
                 base = spent(cut.replace(day=1) - pd.Timedelta(days=1), cut)
-                f = self.simulate(m, base, (m_end - cut).days, n=n)[:, -1]
+                f = self.simulate(m, base, (m_end - cut).days, n=n, first=cut + pd.Timedelta(days=1))[:, -1]
                 rows.append(("月底", cut, f, spent(cut.replace(day=1) - pd.Timedelta(days=1), m_end)))
             if cut + pd.Timedelta(days=horizon) <= self.as_of:
-                f = self.simulate(m, 0.0, horizon, n=n)[:, -1]
+                f = self.simulate(m, 0.0, horizon, n=n, first=cut + pd.Timedelta(days=1))[:, -1]
                 rows.append((f"{horizon} 天", cut, f, spent(cut, cut + pd.Timedelta(days=horizon))))
         out = [{"kind": k, "cut": c, "p5": float(np.percentile(f, 5)), "p50": float(np.median(f)),
                 "p95": float(np.percentile(f, 95)), "actual": a, "pit": float((f <= a).mean())}

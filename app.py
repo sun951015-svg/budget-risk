@@ -107,12 +107,17 @@ def analyse(df, start):
         old = Ledger(df, start, param_unc=False).backtest_daily()
     except Exception as e:                                                # 對照組失敗不影響主要結果
         old = f"{type(e).__name__}: {e}"
-    return *out, old
+    model.rng = np.random.default_rng(7)
+    try:                                                                  # 對照組：平日、週末分開算
+        wp = Ledger(df, start, weekpart=True).backtest_daily()
+    except Exception as e:
+        wp = f"{type(e).__name__}: {e}"
+    return *out, old, wp
 
 
 df, start = (demo_df(), DEMO_START) if ss["src"] == "demo" else (ss["user_df"], None)
 L = Ledger(df, start)
-bt, (strats, hidden), stats, btd, btd_old = analyse(df, start)
+bt, (strats, hidden), stats, btd, btd_old, btd_wp = analyse(df, start)
 has_old = isinstance(btd_old, pd.DataFrame)          # 對照組有沒有算成功
 
 # ---------------- 組合情境 ----------------
@@ -152,18 +157,18 @@ html,body,[class*="css"],.stMarkdown,.stApp{{font-family:"Noto Sans TC",sans-ser
 .block-container{{max-width:1240px;padding-top:3.5rem}}
 h2{{font-weight:900!important}}
 .num{{font-family:Fredoka,"Noto Sans TC",sans-serif;font-variant-numeric:tabular-nums}}
-.band{{background:#ffe1ea;border-radius:24px;padding:26px 28px;color:{INK}}}
+.band{{background:#ffe1ea;border-radius:24px;padding:26px 28px;color:{INK};container:band/inline-size}}  /* 版面跟著粉紅區的寬度變，不是視窗寬度 */
 .hd{{display:grid;grid-template-columns:minmax(0,1fr) 280px;gap:20px;align-items:center}}
-@media(max-width:760px){{.hd{{grid-template-columns:minmax(0,1fr)}}.pigbox{{grid-row:1}}.pig{{max-width:190px}}}}
+@container band (max-width:700px){{.hd{{grid-template-columns:minmax(0,1fr)}}.pigbox{{grid-row:1}}.pig{{max-width:190px}}}}
 .kick{{font-size:14px;color:#646a85;margin:0 0 8px}}
-.band h1{{font-size:clamp(30px,5vw,50px);line-height:1.1;margin:0 0 10px;font-weight:900;color:{INK};padding:0}}
+.band h1{{font-size:clamp(30px,6.5cqi,50px);line-height:1.1;margin:0 0 10px;font-weight:900;color:{INK};padding:0}}
 .band h1 b{{color:{RED}}}.band h1 b.ok{{color:{MINT}}}
 .band h1 .nw{{display:inline-block;max-width:100%}}
-.figs{{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin-top:18px}}
-@media(max-width:760px){{.figs{{grid-template-columns:repeat(2,minmax(0,1fr))}}}}
+.figs{{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin-top:18px;container-type:inline-size}}
 .figs div{{background:#fff;border-radius:16px;padding:12px 14px}}
-.figs .num{{display:block;font-size:clamp(22px,3vw,34px);font-weight:700;line-height:1.1}}
+.figs .num{{display:block;font-size:clamp(18px,5.4cqi,34px);font-weight:700;line-height:1.1;white-space:nowrap}}  /* 跟著卡片區的寬度縮放，左邊目錄打開時也放得下 */
 .figs small{{color:#646a85;font-size:13px}}
+@container band (max-width:700px){{.figs{{grid-template-columns:repeat(2,minmax(0,1fr))}}.figs .num{{font-size:clamp(20px,9cqi,30px)}}}}
 .bubble{{background:#fff;color:{INK}}}.bubble::after{{border-top-color:#fff}}
 {(HERE / "pig.css").read_text(encoding="utf-8")}
 .lead{{color:#646a85;max-width:70ch}}
@@ -509,6 +514,40 @@ with st.expander("給想看公式的人：集體風險模型（frequency–sever
     st.latex(r"\lambda\sim\text{Gamma}\left(n+\tfrac12,\ T\right),\qquad N\mid\lambda\sim\text{Poisson}(\lambda\times\text{剩餘天數})")
     st.caption("參數不確定性：λ 是從過去 T 天裡出現 n 次大額估出來的，不是確定的值。所以每次模擬先從 Gamma 分配（Poisson 的共軛分配，"
                "Jeffreys 先驗）抽一個 λ，再抽次數。資料越少，λ 越不確定，預測區間就越寬。這和保險的信賴度理論是同一個想法。")
+
+# ---- 平日、週末要不要分開算：用資料檢驗 ----
+wps = L.weekpart_stats()
+if wps["days_we"] and wps["days_wd"]:
+    with st.expander("平日、週末要分開算嗎？我們檢查過"):
+        gap = abs(wps["small_we"] - wps["small_wd"]) / max(wps["small_wd"], 1)
+        every = lambda d, k: f"{d} 天 {k} 筆（約每 {d / k:.1f} 天一筆）" if k else f"{d} 天 0 筆"
+        st.html('<table class="bt"><tr><th></th><th class="r">平日</th><th class="r">週末</th></tr>'
+                f'<tr><td>日常小額，平均每天</td><td class="r num">{money(wps["small_wd"])}</td><td class="r num">{money(wps["small_we"])}</td></tr>'
+                f'<tr><td>$500 以上的大額</td><td class="r">{every(wps["days_wd"], wps["big_wd"])}</td>'
+                f'<td class="r">{every(wps["days_we"], wps["big_we"])}</td></tr></table>')
+        txt = [f"日常支出平日 {money(wps['small_wd'])}、週末 {money(wps['small_we'])}，"
+               + ("差不到一成，幾乎一樣。" if gap < .1 else f"差了 {gap:.0%}。")]
+        if wps["big_we"] + wps["big_wd"]:
+            txt.append(f"大額總共只有 {wps['big_we'] + wps['big_wd']} 筆；就算平日週末其實一樣，單純碰巧出現這種落差的機率也有 {wps['p']:.0%}，"
+                       + ("所以不能說週末真的比較會花大錢。" if wps["p"] >= .05 else "這個機率很低，週末可能真的比較常有大額。"))
+        c_gain = None
+        if isinstance(btd_wp, pd.DataFrame) and len(btd_wp) and len(btd):
+            rows = []
+            for k in sorted(btd["kind"].unique(), key=lambda k: k != "月底"):
+                a, b = btd[btd["kind"] == k], btd_wp[btd_wp["kind"] == k]
+                for lv in (.9, .95):
+                    rows.append((f"「{k}」說 {lv:.0%} 實際命中", f"{model.coverage(a['pit'], lv):.0%}", f"{model.coverage(b['pit'], lv):.0%}"))
+                rows.append((f"「{k}」預測中位數平均誤差", money((a["p50"] - a["actual"]).abs().mean()),
+                             money((b["p50"] - b["actual"]).abs().mean())))
+            c_gain = np.mean([abs(model.coverage(btd_wp.loc[btd_wp["kind"] == k, "pit"], .9) - .9)
+                              - abs(model.coverage(btd.loc[btd["kind"] == k, "pit"], .9) - .9) for k in btd["kind"].unique()])
+            st.html('<table class="bt"><tr><th>擴大回測</th><th class="r">合併算（現在）</th><th class="r">平日週末分開</th></tr>'
+                    + "".join(f'<tr><td>{esc(a)}</td><td class="r num">{b}</td><td class="r num">{c}</td></tr>' for a, b, c in rows) + "</table>")
+            txt.append("擴大回測裡，分開算" + ("沒有明顯變準：有的變好一點、有的變差一點。" if c_gain > -.03 else "讓命中率更接近說的機率。"))
+        same = gap < .1 and wps["p"] >= .05 and (c_gain is None or c_gain > -.03)
+        txt.append("所以這個模型把平日和週末合併計算：分開算的話，週末只能從很少的幾天裡抽，反而更不穩定。資料多了以後可以再檢查一次。"
+                   if same else "資料顯示平日和週末可能有差別，之後可以考慮分開計算（程式裡已經有這個開關：model.WEEKPART）。")
+        st.html('<div class="cmp">' + esc("".join(txt)) + "</div>")
 
 st.subheader("回測：模型過去準不準？", anchor="backtest")
 st.caption("假裝站在過去某一天，只用那天以前的資料預測月底，再和實際結果比對。實際值落在 90% 預測區間內就算命中。")
