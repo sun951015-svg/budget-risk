@@ -103,12 +103,17 @@ def analyse(df, start):
     L = Ledger(df, start)
     out = L.backtest(), L.strategies(), L.stats(), L.backtest_daily()
     model.rng = np.random.default_rng(7)
-    return *out, Ledger(df, start, param_unc=False).backtest_daily()     # 對照組：λ 當成確定的值
+    try:                                                                  # 對照組：λ 當成確定的值
+        old = Ledger(df, start, param_unc=False).backtest_daily()
+    except Exception as e:                                                # 對照組失敗不影響主要結果
+        old = f"{type(e).__name__}: {e}"
+    return *out, old
 
 
 df, start = (demo_df(), DEMO_START) if ss["src"] == "demo" else (ss["user_df"], None)
 L = Ledger(df, start)
 bt, (strats, hidden), stats, btd, btd_old = analyse(df, start)
+has_old = isinstance(btd_old, pd.DataFrame)          # 對照組有沒有算成功
 
 # ---------------- 組合情境 ----------------
 budget = max(1, ss["budget_n"])
@@ -513,11 +518,13 @@ if len(btd):
         cal = go.Figure(go.Scatter(x=[40, 100], y=[40, 100], mode="lines", line=dict(color="#9aa0b8", dash="dash"),
                                    hoverinfo="skip", showlegend=False))
         for k, col in zip(kinds, (PINKD, MINT)):
-            g, g0 = btd[btd["kind"] == k], btd_old[btd_old["kind"] == k]
-            cal.add_trace(go.Scatter(x=[l * 100 for l in LV], y=[model.coverage(g0["pit"], l) * 100 for l in LV],
-                                     mode="lines+markers", name=f"{k}・λ 固定（舊）", line=dict(color=col, width=1.5, dash="dot"),
-                                     marker=dict(size=5), opacity=.55,
-                                     hovertemplate="舊：說 %{x:.0f}%，實際命中 %{y:.0f}%<extra></extra>"))
+            g = btd[btd["kind"] == k]
+            if has_old:
+                g0 = btd_old[btd_old["kind"] == k]
+                cal.add_trace(go.Scatter(x=[l * 100 for l in LV], y=[model.coverage(g0["pit"], l) * 100 for l in LV],
+                                         mode="lines+markers", name=f"{k}・λ 固定（舊）", line=dict(color=col, width=1.5, dash="dot"),
+                                         marker=dict(size=5), opacity=.55,
+                                         hovertemplate="舊：說 %{x:.0f}%，實際命中 %{y:.0f}%<extra></extra>"))
             cal.add_trace(go.Scatter(x=[l * 100 for l in LV], y=[model.coverage(g["pit"], l) * 100 for l in LV],
                                      mode="lines+markers", name=f"{k}（{len(g)} 次）", line=dict(color=col, width=3),
                                      hovertemplate="說 %{x:.0f}%，實際命中 %{y:.0f}%<extra></extra>"))
@@ -552,15 +559,18 @@ if len(btd):
                 f"高估和低估差不多（{lo_:.0%} 低於、{hi_:.0%} 高於區間）")
         parts.append(f"「{k}」說 90% 的區間，實際命中 {model.coverage(g['pit'], .9):.0%}（{len(g)} 次），{side}")
     c90 = np.mean([model.coverage(btd.loc[btd['kind'] == k, 'pit'], .9) for k in kinds])
-    c90_old = np.mean([model.coverage(btd_old.loc[btd_old['kind'] == k, 'pit'], .9) for k in kinds])
     verdict = ("命中比說的少，代表區間偏窄、模型有點太有信心：真正的不確定性比模擬出來的大一些。" if c90 < .86 else
                "命中比說的多，代表區間偏寬、模型比較保守。" if c90 > .94 else "命中率和說的差不多，模型的區間大致可信。")
-    verdict += (f"對照：如果把大額發生率 λ 當成確定的值（點線），說 90% 只命中 {c90_old:.0%}；"
-                f"加入參數不確定性（Poisson–Gamma）後是 {c90:.0%}。")
+    if has_old:
+        c90_old = np.mean([model.coverage(btd_old.loc[btd_old['kind'] == k, 'pit'], .9) for k in kinds])
+        verdict += (f"對照：如果把大額發生率 λ 當成確定的值（點線），說 90% 只命中 {c90_old:.0%}；"
+                    f"加入參數不確定性（Poisson–Gamma）後是 {c90:.0%}。")
     n_months = btd.loc[btd["kind"] == "月底", "cut"].dt.to_period("M").nunique()
     st.html('<div class="cmp">' + esc("；".join(parts) + "。" + verdict
             + f"注意：連續幾天的預測會互相重疊，而且月底只有 {n_months} 個月可以對答案，所以實際的樣本比次數看起來少，這個結果只能當參考。")
             + "</div>")
+    if not has_old:
+        st.caption(f"（λ 固定的對照組這次沒有算出來：{btd_old}）")
 with st.expander("看 Python 程式碼"):
     t1, t2, t3 = st.tabs(["model.py（模型）", "importer.py（智慧匯入）", "app.py（網頁）"])
     t1.code((HERE / "model.py").read_text(encoding="utf-8"), language="python")
