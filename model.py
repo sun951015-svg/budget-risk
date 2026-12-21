@@ -101,15 +101,45 @@ class Ledger:
         if D <= 0:
             return np.full((n, 1), float(base))
         routine = rng.choice(self.day_totals(m, P), size=(n, D))
+        return base + np.cumsum(routine + self.big_days(m, n, D, P.get("freq", 1)), axis=1)
+
+    @staticmethod
+    def big_days(m: Model, n, D, freq=1):
+        """模擬 n 條路徑、每天的大額支出總額（n×D）。freq 是非必要大額發生率的倍數。"""
         big_day = np.zeros((n, D))
-        for pool, lam in ((m.opt, m.lam_opt * P.get("freq", 1)), (m.ess, m.lam_ess)):
+        for pool, lam in ((m.opt, m.lam_opt * freq), (m.ess, m.lam_ess)):
             if len(pool) and lam > 0:
                 k = rng.poisson(lam, size=(n, D))                       # 每天發生幾次大額
                 kmax = int(k.max())
                 if kmax:
                     draws = rng.choice(pool, size=(n, D, kmax))
                     big_day += (draws * (np.arange(kmax) < k[..., None])).sum(axis=-1)
-        return base + np.cumsum(routine + big_day, axis=1)
+        return big_day
+
+    def solve_cap(self, budget, target, freq=1, n=N_SIM):
+        """反推：剩下的每一天，日常支出（單筆 < $500）最多花多少，超支機率才會 ≤ target。
+        做法：模擬一次 n 條路徑，再對「每天上限」做二分搜尋（上限越高機率越高）。
+        回傳 {"status": "ok"／"none"／"impossible", "cap": 每天上限, "now": 現在平均每天, "prob": 達成的機率}"""
+        m, D = self.model, self.D
+        days = self.day_totals(m)
+        now = float(days.mean())
+        if D <= 0 or not len(days):
+            return {"status": "impossible", "cap": None, "now": now, "prob": None}
+        routine = rng.choice(days, size=(n, D))
+        room = budget - self.base - self.big_days(m, n, D, freq).sum(axis=1)   # 每條路徑留給日常支出的錢
+        prob = lambda x: float((np.minimum(routine, x).sum(axis=1) > room).mean())
+        hi = float(days.max())
+        if prob(hi) <= target:                                  # 不用省就已經達標
+            return {"status": "none", "cap": None, "now": now, "prob": prob(hi)}
+        if prob(0) > target:                                    # 一毛都不花也達不到
+            return {"status": "impossible", "cap": None, "now": now, "prob": prob(0)}
+        lo = 0.0
+        for _ in range(40):
+            mid = (lo + hi) / 2
+            lo, hi = (mid, hi) if prob(mid) <= target else (lo, mid)
+        cap = float(np.floor(lo))
+        return {"status": "ok", "cap": cap, "now": now, "prob": prob(cap),
+                "cut": now - float(np.minimum(days, cap).mean())}   # 平均每天要少花多少
 
     # ---------- 給網頁用的結果 ----------
     def run(self, budget, P=None):

@@ -185,6 +185,11 @@ h2{{font-weight:900!important}}
 .hit{{background:#d5f3e8;color:{MINT}}}.miss{{background:#ffe0e3;color:{RED}}}
 table.bt{{border-collapse:collapse;width:100%}}table.bt td,table.bt th{{padding:9px 10px 9px 0;border-bottom:1px solid #e6e4ef;text-align:left}}
 table.bt .r{{text-align:right}}
+.solve{{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}}
+@media(max-width:840px){{.solve{{grid-template-columns:minmax(0,1fr)}}}}
+.solve div{{background:#f6f4fb;border-radius:16px;padding:16px 18px;color:{INK}}}
+.solve b{{display:block;margin-bottom:6px}}.solve .num{{display:block;font-size:clamp(34px,4vw,46px);font-weight:700;line-height:1.1;color:{PINKD}}}
+.solve p{{color:#646a85;font-size:14px;margin:6px 0 0}}.solve .no{{color:{RED};font-size:22px}}
 </style>""")
 
 # ---------------- 頁首：標題＋小豬 ----------------
@@ -282,6 +287,44 @@ with right:
                     xaxis=dict(tickprefix="$", tickformat=",.0f"), yaxis=dict(visible=False), bargap=0)
     st.plotly_chart(h, width="stretch", config={"displayModeBar": False})
     st.caption(f"一萬次模擬的月底總額分布（紅色＝超支）。中位數 {money(res['p50'])}；90% 的情況落在 {money(res['p5'])} 到 {money(res['p95'])} 之間。".replace("$", "\\$"))
+
+# ---------------- 反推：每天最多能花多少 ----------------
+st.divider()
+st.header("反推：每天最多能花多少，才不會超支？")
+st.html(f'<p class="lead">反過來問：想把超支機率壓到幾 %，剩下的 {L.D} 天，三餐、交通、點心這些日常開銷每天要控制在多少以內？'
+        f'預算用上面設定的 {money(budget)}；單筆 $500 以上的大額支出照樣會隨機發生。</p>')
+st.slider("目標：超支機率降到（%）以下", 5, 95, 50, step=5, key="target", disabled=L.D <= 0)
+tgt = ss["target"] / 100
+
+
+def solve_card(title, r, note):
+    if r["status"] == "none":
+        body = f'<span class="num">不用省</span><p>照現在的習慣，超支機率已經在 {pct(r["prob"])}，低於目標。</p>'
+    elif r["status"] == "impossible":
+        body = (f'<span class="num no">做不到</span><p>就算日常開銷一毛都不花，超支機率還有 {pct(r["prob"])}：'
+                f'要先處理大額支出，或調高預算。</p>')
+    else:
+        if r["cap"] < r["now"] / 4:      # 低到幾乎不吃不喝，要老實說
+            note = "這幾乎是不吃不喝，實際上很難做到：重點應該放在大額支出。" + note
+        body = (f'<span class="num">每天 {money(r["cap"])} 以內</span>'
+                f'<p>你現在平均每天 {money(r["now"])}，平均每天要少花約 {money(r["cut"])}。{note}</p>')
+    return f"<div><b>{esc(title)}</b>{body}</div>"
+
+
+if L.D <= 0:
+    st.info("這個月已經是最後一天，沒有剩下的天數可以調整了。")
+else:
+    model.rng = np.random.default_rng(2026)
+    s_keep = L.solve_cap(budget, tgt)
+    model.rng = np.random.default_rng(2026)
+    s_stop = L.solve_cap(budget, tgt, freq=0)
+    st.html('<div class="solve">'
+            + solve_card("照現在的大額消費習慣", s_keep, "")
+            + solve_card("如果這個月先不買非必要的大東西", s_stop, "學費、房租、醫療這類必要開銷照算。")
+            + "</div>")
+if L.D > 0 and s_keep["status"] != "none":
+    st.caption("算法：用同一批一萬次模擬，試不同的「每天上限」（超過上限的那天就只花到上限），"
+               "用二分搜尋找出機率剛好降到目標以下的最高上限。左右兩張卡片差越多，代表大額支出是超支的主因。".replace("$", "\\$"))
 
 # ---------------- 省錢策略 ----------------
 st.divider()
