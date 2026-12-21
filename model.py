@@ -22,6 +22,14 @@ COMMUTE = "通勤|交通"
 rng = np.random.default_rng()
 
 
+def var_tvar(x, level):
+    """精算的風險衡量。VaR：level 分位數（有 level 的機率不會超過它）；
+    TVaR：超過 VaR 的那些情況的平均（最糟的 1-level 平均花多少）。"""
+    x = np.asarray(x, float)
+    v = float(np.quantile(x, level))
+    return v, float(x[x >= v].mean())
+
+
 def place_name(n):
     n = re.sub(r"[（）()\[\]#*]", "", str(n)).strip()
     return re.sub(r"\s*(早午餐|早餐|午餐|晚餐|宵夜|中餐)$", "", n).strip()
@@ -155,6 +163,11 @@ class Ledger:
             "over_day": int(self.as_of.day + over[0] + 1) if len(over) else None,
             "allow": (budget - self.base) / self.D if self.D > 0 else 0.0,
         }
+
+    def next_month(self, P=None, n=N_SIM):
+        """模擬下個月整個月（從 $0 開始）的總支出，回傳 (月份第一天, n 個月底總額)。"""
+        first = self.month_end + pd.Timedelta(days=1)
+        return first, self.simulate(self.model, 0.0, first.days_in_month, P, n)[:, -1]
 
     def actual_cum(self):
         w = self.df[self.df["date"] >= self.month_start]

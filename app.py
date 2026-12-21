@@ -191,6 +191,8 @@ table.bt .r{{text-align:right}}
 .solve div{{background:#f6f4fb;border-radius:16px;padding:16px 18px;color:{INK}}}
 .solve b{{display:block;margin-bottom:6px}}.solve .num{{display:block;font-size:clamp(34px,4vw,46px);font-weight:700;line-height:1.1;color:{PINKD}}}
 .solve p{{color:#646a85;font-size:14px;margin:6px 0 0}}.solve .no{{color:{RED};font-size:22px}}
+.solve.three{{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media(max-width:840px){{.solve.three{{grid-template-columns:minmax(0,1fr)}}}}
 </style>""")
 
 # ---------------- 頁首：標題＋小豬 ----------------
@@ -328,6 +330,64 @@ else:
 if L.D > 0 and s_keep["status"] != "none":
     st.caption("算法：用同一批一萬次模擬，試不同的「每天上限」（超過上限的那天就只花到上限），"
                "用二分搜尋找出機率剛好降到目標以下的最高上限。左右兩張卡片差越多，代表大額支出是超支的主因。".replace("$", "\\$"))
+
+# ---------------- 下個月預算：VaR／TVaR ----------------
+st.divider()
+model.rng = np.random.default_rng(2026)
+nm_first, nm = L.next_month()
+nm_mo, nm_days = nm_first.month, nm_first.days_in_month
+st.header(f"預算該設多少？用精算的 VaR 和 TVaR 看 {nm_mo} 月")
+st.html(f'<p class="lead">前面問的是「這個月會不會超支」；這裡換個問法：照你現在的習慣，{nm_mo} 月整個月（{nm_days} 天）預算要設多少才夠安全？'
+        f'電腦模擬一萬個 {nm_mo} 月，再用保險公司算準備金的兩個指標來看。</p>')
+lvl = st.radio("安全程度", [80, 90, 95, 99], index=1, horizontal=True, key="var_lvl", format_func=lambda a: f"{a}%")
+v_, t_ = model.var_tvar(nm, lvl / 100)
+full = L.df[(L.df["date"] >= L.train_from) & (L.df["date"] <= L.month_start - pd.Timedelta(days=1))]
+full = full.groupby(full["date"].dt.to_period("M"))["amount"].sum()
+full = full[[p.start_time >= L.train_from for p in full.index]]          # 只算完整的月份
+past = "、".join(f"{p.month} 月 {money(a)}" for p, a in full.tail(3).items())
+st.html('<div class="solve three">'
+        f'<div><b>平均一個月會花</b><span class="num">{money(nm.mean())}</span>'
+        f'<p>一萬次模擬的平均。{("實際上 " + past + "。") if past else ""}</p></div>'
+        f'<div><b>VaR {lvl}%：預算至少要設</b><span class="num">{money(v_)}</span>'
+        f'<p>{lvl}% 的月份，花費不會超過這個數字。</p></div>'
+        f'<div><b>TVaR {lvl}%：真的超支時平均花多少</b><span class="num">{money(t_)}</span>'
+        f'<p>最糟的 {100 - lvl}% 月份平均會花到這麼多，比 VaR 再多 {money(t_ - v_)}。</p></div></div>')
+p_nm = float((nm > budget).mean())
+st.html('<div class="cmp">' + esc(
+    f"你現在的預算 {money(budget)}，{nm_mo} 月超支的機率約 {pct(p_nm)}。"
+    + (f"要有 {lvl}% 的把握不超支，預算要提高到約 {money(np.ceil(v_ / 100) * 100)}，或用下面的省錢策略把花費降下來。"
+       if budget < v_ else f"預算已經高於 VaR {lvl}%，有 {lvl}% 以上的把握不會超支。")) + "</div>")
+va, vb = st.columns([1.6, 1], gap="large")
+with va:
+    lo_, hi_ = np.percentile(nm, .2), np.percentile(nm, 99.8)
+    lo_, hi_ = min(lo_, budget) - 400, max(hi_, t_) + 400
+    counts, edges = np.histogram(nm, bins=40, range=(lo_, hi_))
+    mids = (edges[:-1] + edges[1:]) / 2
+    g = go.Figure(go.Bar(x=mids, y=counts, width=(edges[1] - edges[0]) * .85,
+                         marker_color=[RED if m >= v_ else PINK for m in mids],
+                         hovertemplate="約 $%{x:,.0f}：%{y} 次<extra></extra>"))
+    g.add_vline(x=v_, line=dict(color=INK, width=2), annotation_text=f"VaR {money(v_)}", annotation_position="top left")
+    g.add_vline(x=t_, line=dict(color=RED, width=2, dash="dash"), annotation_text=f"TVaR {money(t_)}", annotation_position="top right")
+    g.add_vline(x=budget, line=dict(color="#9aa0b8", width=2, dash="dot"), annotation_text=f"預算 {money(budget)}",
+                annotation_position="bottom right")
+    g.update_layout(height=260, margin=dict(l=0, r=0, t=24, b=0), plot_bgcolor="rgba(0,0,0,0)", paper_bgcolor="rgba(0,0,0,0)",
+                    xaxis=dict(tickprefix="$", tickformat=",.0f"), yaxis=dict(visible=False), bargap=0)
+    st.plotly_chart(g, width="stretch", config={"displayModeBar": False})
+    st.caption(f"一萬個模擬的 {nm_mo} 月總支出（紅色＝最糟的 {100 - lvl}%）。".replace("$", "\\$"))
+with vb:
+    rows_ = "".join(f"<tr><td>{a}%</td><td class='r'>{money(model.var_tvar(nm, a / 100)[0])}</td>"
+                    f"<td class='r'>{money(model.var_tvar(nm, a / 100)[1])}</td></tr>" for a in (80, 90, 95, 99))
+    st.html(f'<table class="bt"><tr><th>安全程度</th><th class="r">VaR（預算）</th><th class="r">TVaR</th></tr>{rows_}</table>')
+with st.expander("VaR、TVaR 是什麼？保險公司怎麼用？"):
+    st.markdown("**VaR（風險值）**：把一萬個模擬月份從小排到大，第 90% 那個月的花費就是 VaR 90%。意思是「九成的月份不會超過這個數字」。")
+    st.latex(r"\mathrm{VaR}_\alpha(X)=\inf\{x:\ P(X\le x)\ge\alpha\}")
+    st.markdown("**TVaR（尾端風險值）**：只看超過 VaR 的那一成月份，把它們平均起來。VaR 只說門檻在哪，"
+                "TVaR 還告訴你「真的超過時有多慘」，所以 TVaR 一定大於等於 VaR。")
+    st.latex(r"\mathrm{TVaR}_\alpha(X)=E\left[X\mid X\ge \mathrm{VaR}_\alpha(X)\right]")
+    st.markdown("**保險公司的用法**：保險公司要準備多少資本，才能撐過很糟的一年？歐盟的 Solvency II 用一年期 99.5% 的 VaR；"
+                "瑞士的 SST 用 99% 的 TVaR（也叫 expected shortfall）。這裡把同樣的想法用在一個月的生活費上。")
+    st.markdown(md(f"**限制**：只用 {L.train_from.month} 月以來的資料。學費、房租這類一年只有幾次的大額支出，"
+                   "如果這段期間沒有出現，就不會被算進去；開學那個月實際需要的預算會比這裡高。"))
 
 # ---------------- 省錢策略 ----------------
 st.divider()
