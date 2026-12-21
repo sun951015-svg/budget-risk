@@ -202,6 +202,23 @@ table.bt .r{{text-align:right}}
 @media(max-width:840px){{.solve.three{{grid-template-columns:minmax(0,1fr)}}}}
 </style>""")
 
+# ---------------- 左邊的目錄 ----------------
+TOC = [("trend", "這個月的走勢"), ("sim", "拉拉看：模擬器"), ("solve", "反推：每天能花多少"),
+       ("var", "下個月預算（VaR／TVaR）"), ("tips", "專屬省錢策略"), ("calendar", "消費月曆"),
+       ("category", "分類與每餐"), ("method", "電腦怎麼算"), ("backtest", "回測：準不準"),
+       ("biz", "商業模式"), ("upload", "換成你的資料")]
+with st.sidebar:
+    st.markdown("### 目錄")
+    st.markdown("\n".join(f"- [{label}](#{a})" for a, label in TOC))
+# 手機上目錄會蓋住整頁：點了連結之後自動收起來
+st.html("""<script>
+document.addEventListener("click", e => {
+  const a = e.target.closest('[data-testid="stSidebar"] a[href^="#"]');
+  if (a && window.innerWidth < 768)
+    setTimeout(() => document.querySelector('[data-testid="stSidebar"] [data-testid="stSidebarCollapseButton"] button')?.click(), 300);
+});
+</script>""", unsafe_allow_javascript=True)
+
 # ---------------- 頁首：標題＋小豬 ----------------
 # 小豬是 SVG 圖：表情與動畫的 CSS 寫在圖裡面，用 <img> 顯示
 svg = (HERE / "pig.svg").read_text(encoding="utf-8").replace(
@@ -233,7 +250,7 @@ elif res["over_day"]:
     fan_title = f"照這樣下去，預計 {mo}/{res['over_day']} 左右花完預算"
 else:
     fan_title = "照這樣下去，月底前大概不會花完預算"
-st.subheader(fan_title)
+st.subheader(fan_title, anchor="trend")
 fig = go.Figure()
 xs_act = list(range(1, day + 1))
 if res["band"] is not None:
@@ -264,7 +281,7 @@ st.caption("實線是已經花掉的錢；粉紅色區域是模擬出來 90% 會
 
 # ---------------- 模擬器 ----------------
 st.divider()
-st.header("拉拉看：怎麼做才不會超支？")
+st.header("拉拉看：怎麼做才不會超支？", anchor="sim")
 st.markdown('<p class="lead">先點一個情境，再用滑桿或直接輸入數字微調。每改一次，Python 就重新跑 10,000 次模擬。</p>', unsafe_allow_html=True)
 left, right = st.columns([1, 1.6], gap="large")
 with left:
@@ -302,7 +319,7 @@ with right:
 
 # ---------------- 反推：每天最多能花多少 ----------------
 st.divider()
-st.header("反推：每天最多能花多少，才不會超支？")
+st.header("反推：每天最多能花多少，才不會超支？", anchor="solve")
 st.html(f'<p class="lead">反過來問：想把超支機率壓到幾 %，剩下的 {L.D} 天，三餐、交通、點心這些日常開銷每天要控制在多少以內？'
         f'預算用上面設定的 {money(budget)}；單筆 $500 以上的大額支出照樣會隨機發生。</p>')
 st.slider("目標：超支機率降到（%）以下", 5, 95, 50, step=5, key="target", disabled=L.D <= 0)
@@ -343,7 +360,7 @@ st.divider()
 model.rng = np.random.default_rng(2026)
 nm_first, nm = L.next_month()
 nm_mo, nm_days = nm_first.month, nm_first.days_in_month
-st.header(f"預算該設多少？用精算的 VaR 和 TVaR 看 {nm_mo} 月")
+st.header(f"預算該設多少？用精算的 VaR 和 TVaR 看 {nm_mo} 月", anchor="var")
 st.html(f'<p class="lead">前面問的是「這個月會不會超支」；這裡換個問法：照你現在的習慣，{nm_mo} 月整個月（{nm_days} 天）預算要設多少才夠安全？'
         f'電腦模擬一萬個 {nm_mo} 月，再用保險公司算準備金的兩個指標來看。</p>')
 lvl = st.radio("安全程度", [80, 90, 95, 99], index=1, horizontal=True, key="var_lvl", format_func=lambda a: f"{a}%")
@@ -398,7 +415,7 @@ with st.expander("VaR、TVaR 是什麼？保險公司怎麼用？"):
 
 # ---------------- 省錢策略 ----------------
 st.divider()
-st.header("專屬省錢策略：勾勾看，哪些做得到？")
+st.header("專屬省錢策略：勾勾看，哪些做得到？", anchor="tips")
 st.markdown('<p class="lead">這些策略依你的消費習慣自動產生：目標金額用你自己的平均來定，省不到錢的項目不列出來，有備註的話還會找出你最常去的店。勾選後，上面的機率、走勢圖和小豬會一起變。</p>', unsafe_allow_html=True)
 save_all = L.saving(SP) if chosen else 0
 st.html(f'<div class="sumbar"><div><span class="num">{len(chosen)} 項</span><small>已勾選的策略</small></div>'
@@ -427,7 +444,7 @@ w = L.df[L.df["date"] >= L.train_from]
 daily = w.groupby("date")["amount"].sum().reindex(pd.date_range(L.train_from, L.as_of), fill_value=0)
 bigday = set(w.loc[w["amount"] >= model.BIG, "date"])
 peak = daily.idxmax()
-st.header(f"最會花的一天：{peak.month}/{peak.day}，花了 {money(daily.max())}".replace("$", "\\$"))
+st.header(f"最會花的一天：{peak.month}/{peak.day}，花了 {money(daily.max())}".replace("$", "\\$"), anchor="calendar")
 st.html('<p class="lead">每一格是一天，顏色越深花越多；有金幣的那天有單筆 $500 以上的大額支出。</p>')
 capv = max(np.percentile(daily, 95), 1)
 months_html = []
@@ -446,7 +463,7 @@ w2 = w.assign(month=w["date"].dt.strftime("%Y-%m"))
 by = w2.pivot_table(index="category", columns="month", values="amount", aggfunc="sum", fill_value=0)
 by = by.loc[by.sum(axis=1).sort_values(ascending=False).index]
 top = by.index[0]
-st.header(f"{top}占了 {by.loc[top].sum() / by.values.sum():.0%} 的支出")
+st.header(f"{top}占了 {by.loc[top].sum() / by.values.sum():.0%} 的支出", anchor="category")
 st.caption(md(f"{w2['month'].min()[5:].lstrip('0')} 月起共 {len(w2)} 筆、{money(w2['amount'].sum())}。"
               + (f"* {mo} 月只到 {day} 日。" if L.as_of < L.month_end else "")))
 c1, c2 = st.columns([1.4, 1], gap="large")
@@ -476,7 +493,7 @@ with c2:
 
 # ---------------- 模型說明＋回測 ----------------
 st.divider()
-st.header("電腦怎麼算出「超支機率」？")
+st.header("電腦怎麼算出「超支機率」？", anchor="method")
 st.markdown('<p class="lead">不用懂數學也能看懂：電腦把「這個月剩下的日子」用過去的花錢習慣重演一萬次，再數一數有幾次超過預算。</p>', unsafe_allow_html=True)
 lam_txt = (f"依過去的頻率決定今天有沒有單筆 $500 以上的開銷：大約每 {1 / stats['lam']:.1f} 天一次，平均一次 {money(stats['sev'])}。"
            "這個頻率是估出來的、本身也不確定，所以每次重演前會先抽一個頻率。"
@@ -493,7 +510,7 @@ with st.expander("給想看公式的人：集體風險模型（frequency–sever
     st.caption("參數不確定性：λ 是從過去 T 天裡出現 n 次大額估出來的，不是確定的值。所以每次模擬先從 Gamma 分配（Poisson 的共軛分配，"
                "Jeffreys 先驗）抽一個 λ，再抽次數。資料越少，λ 越不確定，預測區間就越寬。這和保險的信賴度理論是同一個想法。")
 
-st.subheader("回測：模型過去準不準？")
+st.subheader("回測：模型過去準不準？", anchor="backtest")
 st.caption("假裝站在過去某一天，只用那天以前的資料預測月底，再和實際結果比對。實際值落在 90% 預測區間內就算命中。")
 if len(bt):
     hits = (bt["結果"] == "命中").sum()
@@ -579,7 +596,7 @@ with st.expander("看 Python 程式碼"):
 
 # ---------------- 商業模式 ----------------
 st.divider()
-st.header("商業模式：超支預警，做成數位帳戶的功能")
+st.header("商業模式：超支預警，做成數位帳戶的功能", anchor="biz")
 st.markdown('<p class="lead">大學生常見的問題不是「花太多」，而是「月底才發現花太多」。這個模型在月中就能算出超支機率，還能告訴你怎麼調整。</p>', unsafe_allow_html=True)
 st.html('<div class="biz">'
         '<div><b>給學生：免費的月中預警</b><p>超支機率超過門檻時推播提醒，並給出「晚餐控制在 $180 以內，機率會降到幾 %」這種具體建議。</p></div>'
@@ -588,7 +605,7 @@ st.html('<div class="biz">'
 
 # ---------------- 上傳自己的資料 ----------------
 st.divider()
-st.header("換成你自己的記帳資料")
+st.header("換成你自己的記帳資料", anchor="upload")
 st.markdown('<p class="lead">上傳記帳 App 匯出的檔案、Excel，或直接從試算表複製貼上，整頁都會用你的資料重算。資料只在這次瀏覽中使用，不會被儲存。</p>', unsafe_allow_html=True)
 u1, u2 = st.columns(2, gap="large")
 with u1:
