@@ -254,3 +254,30 @@ class Ledger:
                              "90% 上限": hi, "實際月底": float(actual),
                              "結果": "命中" if lo <= actual <= hi else ("低估" if actual > hi else "高估")})
         return pd.DataFrame(rows)
+
+    def backtest_daily(self, horizon=7, n=4000):
+        """擴大回測：每天都站一次，只用當時以前 45 天的資料，預測兩件事：
+        「月底」＝這個月最後的總支出（只用已經結束的月份）；「7 天」＝接下來 7 天花多少。
+        pit 是「模擬結果裡有幾成 ≤ 實際值」：模型準的話，pit 應該平均分布在 0～1。"""
+        rows, df, first = [], self.df, self.df["date"].min()
+        spent = lambda a, b: float(df.loc[(df["date"] > a) & (df["date"] <= b), "amount"].sum())
+        for cut in pd.date_range(first + pd.Timedelta(days=20), self.as_of):
+            m = self.fit(max(cut - pd.Timedelta(days=44), first), cut)
+            m_end = cut + pd.offsets.MonthEnd(0)
+            if cut < m_end <= self.as_of:
+                base = spent(cut.replace(day=1) - pd.Timedelta(days=1), cut)
+                f = self.simulate(m, base, (m_end - cut).days, n=n)[:, -1]
+                rows.append(("月底", cut, f, spent(cut.replace(day=1) - pd.Timedelta(days=1), m_end)))
+            if cut + pd.Timedelta(days=horizon) <= self.as_of:
+                f = self.simulate(m, 0.0, horizon, n=n)[:, -1]
+                rows.append((f"{horizon} 天", cut, f, spent(cut, cut + pd.Timedelta(days=horizon))))
+        out = [{"kind": k, "cut": c, "p5": float(np.percentile(f, 5)), "p50": float(np.median(f)),
+                "p95": float(np.percentile(f, 95)), "actual": a, "pit": float((f <= a).mean())}
+               for k, c, f, a in rows]
+        return pd.DataFrame(out, columns=["kind", "cut", "p5", "p50", "p95", "actual", "pit"])
+
+
+def coverage(pit, level):
+    """「說 level 的區間」實際命中幾成：pit 落在中間 level 那段就算命中。"""
+    pit = np.asarray(pit, float)
+    return float(((pit >= (1 - level) / 2) & (pit <= (1 + level) / 2)).mean()) if len(pit) else float("nan")

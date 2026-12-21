@@ -101,12 +101,12 @@ def demo_df():
 def analyse(df, start):
     model.rng = np.random.default_rng(7)
     L = Ledger(df, start)
-    return L.backtest(), L.strategies(), L.stats()
+    return L.backtest(), L.strategies(), L.stats(), L.backtest_daily()
 
 
 df, start = (demo_df(), DEMO_START) if ss["src"] == "demo" else (ss["user_df"], None)
 L = Ledger(df, start)
-bt, (strats, hidden), stats = analyse(df, start)
+bt, (strats, hidden), stats, btd = analyse(df, start)
 
 # ---------------- 組合情境 ----------------
 budget = max(1, ss["budget_n"])
@@ -494,6 +494,60 @@ if len(bt):
             + "</table>")
 else:
     st.caption("資料還不到一個完整月份，無法回測。")
+
+# 擴大回測：每天都預測一次，畫校準圖
+if len(btd):
+    st.markdown("**擴大回測：每天都預測一次**")
+    st.caption("上面只有 4 次，樣本太少。這裡每天都站一次，只用當時以前 45 天的資料，預測「這個月月底」和「接下來 7 天」各會花多少，"
+               "再看「說 X% 的區間」實際命中幾成。模型準的話，點會落在虛線上。")
+    LV = [.5, .8, .9, .95]
+    kinds = [k for k in ("月底", "7 天") if (btd["kind"] == k).any()]
+    ca, cb = st.columns(2, gap="large")
+    with ca:
+        cal = go.Figure(go.Scatter(x=[40, 100], y=[40, 100], mode="lines", line=dict(color="#9aa0b8", dash="dash"),
+                                   hoverinfo="skip", showlegend=False))
+        for k, col in zip(kinds, (PINKD, MINT)):
+            g = btd[btd["kind"] == k]
+            cal.add_trace(go.Scatter(x=[l * 100 for l in LV], y=[model.coverage(g["pit"], l) * 100 for l in LV],
+                                     mode="lines+markers", name=f"{k}（{len(g)} 次）", line=dict(color=col, width=3),
+                                     hovertemplate="說 %{x:.0f}%，實際命中 %{y:.0f}%<extra></extra>"))
+        cal.update_layout(height=300, margin=dict(l=0, r=0, t=10, b=0), plot_bgcolor="rgba(0,0,0,0)", paper_bgcolor="rgba(0,0,0,0)",
+                          xaxis=dict(title="說的區間（%）", range=[40, 100], ticksuffix="%"),
+                          yaxis=dict(title="實際命中（%）", range=[40, 100], ticksuffix="%"),
+                          legend=dict(orientation="h", y=1.08, x=0))
+        st.plotly_chart(cal, width="stretch", config={"displayModeBar": False})
+    with cb:
+        g = btd[btd["kind"] == "月底"]
+        if len(g):
+            ts = go.Figure()
+            for _, grp in g.groupby(g["cut"].dt.to_period("M")):
+                ts.add_trace(go.Scatter(x=list(grp["cut"]) + list(grp["cut"])[::-1], y=list(grp["p95"]) + list(grp["p5"])[::-1],
+                                        fill="toself", fillcolor="rgba(255,122,162,.22)", line=dict(width=0),
+                                        hoverinfo="skip", showlegend=False))
+                ts.add_trace(go.Scatter(x=grp["cut"], y=grp["p50"], mode="lines", line=dict(color=PINKD, width=2, dash="dot"),
+                                        hovertemplate="%{x|%m/%d} 預測中位數 $%{y:,.0f}<extra></extra>", showlegend=False))
+                ts.add_trace(go.Scatter(x=grp["cut"], y=grp["actual"], mode="lines", line=dict(color=INK, width=3),
+                                        hovertemplate="實際月底 $%{y:,.0f}<extra></extra>", showlegend=False))
+            ts.update_layout(height=300, margin=dict(l=0, r=0, t=10, b=0), plot_bgcolor="rgba(0,0,0,0)", paper_bgcolor="rgba(0,0,0,0)",
+                             xaxis=dict(tickformat="%m/%d"), yaxis=dict(tickprefix="$", tickformat=",.0f"))
+            st.plotly_chart(ts, width="stretch", config={"displayModeBar": False})
+            st.caption("每天預測的月底總額：粉紅色是 90% 區間，點線是中位數，黑線是實際的月底總額。越接近月底，區間越窄。")
+    # 結論文字：依資料自動產生
+    parts = []
+    for k in kinds:
+        g = btd[btd["kind"] == k]
+        hi_, lo_ = (g["pit"] > .95).mean(), (g["pit"] < .05).mean()
+        side = (f"沒命中時多半是實際花得比預測多（{hi_:.0%} 高於區間、{lo_:.0%} 低於）" if hi_ > lo_ + .02 else
+                f"沒命中時多半是實際花得比預測少（{lo_:.0%} 低於區間、{hi_:.0%} 高於）" if lo_ > hi_ + .02 else
+                f"高估和低估差不多（{lo_:.0%} 低於、{hi_:.0%} 高於區間）")
+        parts.append(f"「{k}」說 90% 的區間，實際命中 {model.coverage(g['pit'], .9):.0%}（{len(g)} 次），{side}")
+    c90 = np.mean([model.coverage(btd.loc[btd['kind'] == k, 'pit'], .9) for k in kinds])
+    verdict = ("命中比說的少，代表區間偏窄、模型有點太有信心：真正的不確定性比模擬出來的大一些。" if c90 < .86 else
+               "命中比說的多，代表區間偏寬、模型比較保守。" if c90 > .94 else "命中率和說的差不多，模型的區間大致可信。")
+    n_months = btd.loc[btd["kind"] == "月底", "cut"].dt.to_period("M").nunique()
+    st.html('<div class="cmp">' + esc("；".join(parts) + "。" + verdict
+            + f"注意：連續幾天的預測會互相重疊，而且月底只有 {n_months} 個月可以對答案，所以實際的樣本比次數看起來少，這個結果只能當參考。")
+            + "</div>")
 with st.expander("看 Python 程式碼"):
     t1, t2, t3 = st.tabs(["model.py（模型）", "importer.py（智慧匯入）", "app.py（網頁）"])
     t1.code((HERE / "model.py").read_text(encoding="utf-8"), language="python")
